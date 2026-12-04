@@ -12,11 +12,21 @@ const state = {
   apiReachable: false,
   user: null,
   activeTab: "dashboard",
+  aiOpen: true,
   equipment: [],
   customers: [],
   bookings: [],
   knowledgeChunks: [],
   chatLoading: false,
+  sim: {
+    tab: "quote",
+    chairs: 100,
+    tables: 15,
+    sound: 1,
+    days: 2,
+    late: 1,
+    damage: 450,
+  },
   chatMessages: [
     {
       role: "assistant",
@@ -29,6 +39,14 @@ const state = {
 };
 
 const el = (id) => document.getElementById(id);
+
+function debounce(fn, delayMs = 200) {
+  let timer = null;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), delayMs);
+  };
+}
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -116,6 +134,52 @@ function setBanner(message, type = "warn") {
   box.hidden = false;
 }
 
+function renderHeroSimulator() {
+  const s = state.sim;
+  el("sim-chairs-val").textContent = String(s.chairs);
+  el("sim-tables-val").textContent = String(s.tables);
+  el("sim-sound-val").textContent = String(s.sound);
+  el("sim-days-val").textContent = String(s.days);
+  el("sim-late-val").textContent = String(s.late);
+
+  const dailyRate = s.chairs * 25 + s.tables * 180 + s.sound * 5500;
+  const totalRental = dailyRate * s.days;
+  const suggestedDeposit = s.chairs * 50 + s.tables * 300 + s.sound * 8000;
+
+  el("sim-quote-output").innerHTML = `
+    <div class="ledger-row"><span>Daily equipment rate</span><span class="mono-num">${formatBdt(dailyRate)}</span></div>
+    <div class="ledger-row"><span>Estimated rental (${s.days} day${s.days === 1 ? "" : "s"})</span><span class="mono-num">${formatBdt(totalRental)}</span></div>
+    <div class="ledger-row total"><span>Suggested security deposit</span><span class="mono-num" style="color:var(--brand);">${formatBdt(suggestedDeposit)}</span></div>
+  `;
+
+  const baseRental = 32100;
+  const heldDeposit = 15000;
+  const lateFee = s.late * 5500;
+  const net = baseRental + lateFee + s.damage - heldDeposit;
+  const netLabel = net >= 0 ? `Balance Due: ${formatBdt(net)}` : `Refund Customer: ${formatBdt(Math.abs(net))}`;
+  const netColor = net > 0 ? "var(--danger)" : "var(--ok)";
+
+  el("sim-settle-output").innerHTML = `
+    <div class="ledger-row"><span>3-day rental (100 chairs, 15 tables, JBL)</span><span class="mono-num">${formatBdt(baseRental)}</span></div>
+    <div class="ledger-row"><span>Late fee (${s.late} day${s.late === 1 ? "" : "s"})</span><span class="mono-num">${formatBdt(lateFee)}</span></div>
+    <div class="ledger-row"><span>Damage charge (Rate Card)</span><span class="mono-num">${formatBdt(s.damage)}</span></div>
+    <div class="ledger-row"><span>Less deposit held</span><span class="mono-num">-${formatBdt(heldDeposit)}</span></div>
+    <div class="ledger-row total"><span>Final Settlement</span><span class="mono-num" style="color:${netColor};">${netLabel}</span></div>
+  `;
+}
+
+function updateAiDrawerUi() {
+  const workspace = el("app-workspace");
+  const drawer = el("chat-drawer");
+  const toggleBtn = el("ai-toggle-btn");
+  const isActive = Boolean(state.user || state.previewMode);
+
+  toggleBtn.hidden = !isActive;
+  toggleBtn.setAttribute("aria-expanded", String(state.aiOpen));
+  drawer.hidden = !state.aiOpen;
+  workspace.classList.toggle("chat-collapsed", !state.aiOpen);
+}
+
 function updateConnectionUi() {
   const dot = el("connection-dot");
   const apiBtn = el("api-config-btn");
@@ -129,6 +193,7 @@ function updateConnectionUi() {
   landing.hidden = isActive;
   workspace.hidden = !isActive;
   mainNav.hidden = !isActive;
+  updateAiDrawerUi();
 
   if (state.previewMode) {
     dot.className = "badge badge-warn";
@@ -219,6 +284,20 @@ function renderDashboard() {
   renderActionQueue();
 }
 
+function setEquipmentCategoryFilter(category) {
+  el("eq-category").value = category;
+  document.querySelectorAll(".eq-cat-pill").forEach((pill) => {
+    pill.setAttribute("aria-pressed", pill.dataset.cat === category ? "true" : "false");
+  });
+}
+
+function setBookingStatusFilter(statusVal) {
+  el("bk-status").value = statusVal;
+  document.querySelectorAll(".bk-status-pill").forEach((pill) => {
+    pill.setAttribute("aria-pressed", pill.dataset.status === statusVal ? "true" : "false");
+  });
+}
+
 function renderUtilizationChart() {
   const host = el("chart-utilization");
   if (!state.equipment.length) {
@@ -255,7 +334,7 @@ function renderUtilizationChart() {
           const pct = r.total ? Math.round((r.committed / r.total) * 100) : 0;
           const fillColor = pct >= 80 ? "var(--danger)" : pct >= 40 ? "var(--accent)" : "var(--brand)";
           return `
-            <div class="bar-row">
+            <button type="button" class="bar-row-btn dash-cat-jump" data-cat="${escapeHtml(r.category)}">
               <div class="bar-row-top">
                 <span class="bar-row-label">${escapeHtml(r.category)}</span>
                 <span class="bar-row-meta mono-num">${r.committed}/${r.total} out (${pct}%)</span>
@@ -263,12 +342,20 @@ function renderUtilizationChart() {
               <div class="bar-track" aria-hidden="true">
                 <div class="bar-fill" style="width:${pct}%;background:${fillColor};"></div>
               </div>
-            </div>
+            </button>
           `;
         })
         .join("")}
     </div>
   `;
+
+  host.querySelectorAll(".dash-cat-jump").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setEquipmentCategoryFilter(btn.dataset.cat);
+      switchTab("inventory");
+      refreshEquipment().catch((err) => setBanner(err.message, "danger"));
+    });
+  });
 }
 
 function renderStatusChart() {
@@ -295,11 +382,11 @@ function renderStatusChart() {
   }
 
   const segments = [
-    { key: "overdue", label: "Overdue", count: counts.overdue, color: "#b91c1c" },
-    { key: "checked_out", label: "Checked Out", count: counts.checked_out, color: "#d97706" },
-    { key: "confirmed", label: "Confirmed", count: counts.confirmed, color: "#0c6b63" },
-    { key: "returned", label: "Returned", count: counts.returned, color: "#15803d" },
-    { key: "cancelled", label: "Cancelled", count: counts.cancelled, color: "#94a3b8" },
+    { key: "overdue", filterStatus: "checked_out", label: "Overdue", count: counts.overdue, color: "#b91c1c" },
+    { key: "checked_out", filterStatus: "checked_out", label: "Checked Out", count: counts.checked_out, color: "#d97706" },
+    { key: "confirmed", filterStatus: "confirmed", label: "Confirmed", count: counts.confirmed, color: "#0c6b63" },
+    { key: "returned", filterStatus: "returned", label: "Returned", count: counts.returned, color: "#15803d" },
+    { key: "cancelled", filterStatus: "cancelled", label: "Cancelled", count: counts.cancelled, color: "#94a3b8" },
   ].filter((s) => s.count > 0);
 
   const total = state.bookings.length;
@@ -328,19 +415,27 @@ function renderStatusChart() {
         ${segments
           .map(
             (s) => `
-            <div class="legend-item">
+            <button type="button" class="legend-item-btn dash-status-jump" data-status="${escapeHtml(s.filterStatus)}">
               <span class="legend-left">
                 <span class="legend-swatch" style="background:${s.color};"></span>
                 <span>${escapeHtml(s.label)}</span>
               </span>
               <strong class="mono-num">${s.count} (${Math.round((s.count / total) * 100)}%)</strong>
-            </div>
+            </button>
           `
           )
           .join("")}
       </div>
     </div>
   `;
+
+  host.querySelectorAll(".dash-status-jump").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setBookingStatusFilter(btn.dataset.status);
+      switchTab("bookings");
+      refreshBookings().catch((err) => setBanner(err.message, "danger"));
+    });
+  });
 }
 
 function renderFinancialChart() {
@@ -465,6 +560,7 @@ function renderEquipmentTable() {
         avail === 0 ? "badge-danger" : avail < item.total_quantity * 0.25 ? "badge-warn" : "badge-ok";
       const adminActions = isAdmin()
         ? `<div class="action-stack">
+             <button type="button" class="btn-primary btn-sm eq-book-btn" data-id="${item.id}" ${avail === 0 ? "disabled" : ""}>Book</button>
              <button type="button" class="btn-secondary btn-sm eq-edit-btn" data-id="${item.id}">Edit</button>
              <button type="button" class="btn-ghost btn-sm eq-del-btn" data-id="${item.id}">Delete</button>
            </div>`
@@ -487,6 +583,10 @@ function renderEquipmentTable() {
       `;
     })
     .join("");
+
+  tbody.querySelectorAll(".eq-book-btn").forEach((btn) => {
+    btn.addEventListener("click", () => openBookingModal(Number(btn.dataset.id)));
+  });
 
   tbody.querySelectorAll(".eq-edit-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -622,11 +722,23 @@ function renderCustomersTable() {
 
 function renderKnowledgeChunks() {
   const box = el("knowledge-list");
-  if (!state.knowledgeChunks.length) {
-    box.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No policy documents ingested yet. Run ingest or ask the assistant after ingesting shop policies.</div>`;
+  const filterText = (el("policy-search")?.value || "").trim().toLowerCase();
+  const visible = state.knowledgeChunks.filter(
+    (c) =>
+      !filterText ||
+      (c.title || "").toLowerCase().includes(filterText) ||
+      (c.content || "").toLowerCase().includes(filterText) ||
+      (c.source_doc || "").toLowerCase().includes(filterText)
+  );
+
+  if (!visible.length) {
+    const msg = state.knowledgeChunks.length
+      ? "No policy clauses match your search."
+      : "No policy documents ingested yet.";
+    box.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">${msg}</div>`;
     return;
   }
-  box.innerHTML = state.knowledgeChunks
+  box.innerHTML = visible
     .map(
       (chunk) => `
       <div class="ledger-box" style="margin-top:0;">
@@ -1029,13 +1141,15 @@ function openCustomerModal(existing = null) {
   });
 }
 
-function openBookingModal() {
+function openBookingModal(preselectEquipmentId = null) {
   const customerOpts = state.customers
     .map((c) => `<option value="${c.id}">${escapeHtml(c.name)} (${escapeHtml(c.phone)})</option>`)
     .join("");
   const eqOpts = state.equipment
     .map((e) => `<option value="${e.id}">${escapeHtml(e.name)} (Max ${e.total_quantity})</option>`)
     .join("");
+  const defaultStart = el("eq-start")?.value || todayIso();
+  const defaultEnd = el("eq-end")?.value || defaultStart;
 
   openModal(
     "Create Equipment Booking",
@@ -1054,11 +1168,11 @@ function openBookingModal() {
           </div>
           <div class="field">
             <label for="bk-s">Start date</label>
-            <input id="bk-s" name="start_date" type="date" class="input" value="${todayIso()}" required />
+            <input id="bk-s" name="start_date" type="date" class="input" value="${escapeHtml(defaultStart)}" required />
           </div>
           <div class="field">
             <label for="bk-e">End date</label>
-            <input id="bk-e" name="end_date" type="date" class="input" value="${todayIso()}" required />
+            <input id="bk-e" name="end_date" type="date" class="input" value="${escapeHtml(defaultEnd)}" required />
           </div>
         </div>
 
@@ -1162,7 +1276,7 @@ function openBookingModal() {
     });
   }
 
-  function appendRow() {
+  function appendRow(initialEqId = null) {
     const row = document.createElement("div");
     row.className = "bk-row";
     row.innerHTML = `
@@ -1171,6 +1285,9 @@ function openBookingModal() {
       <button type="button" class="btn-ghost btn-sm bk-row-rm" aria-label="Remove item" style="min-height:44px;">×</button>
       <div class="bk-row-hint"></div>
     `;
+    if (initialEqId) {
+      row.querySelector(".bk-item-eq").value = String(initialEqId);
+    }
     row.querySelector(".bk-item-eq").addEventListener("change", updateEstimateAndHints);
     row.querySelector(".bk-item-qty").addEventListener("input", updateEstimateAndHints);
     row.querySelector(".bk-row-rm").addEventListener("click", () => {
@@ -1183,9 +1300,9 @@ function openBookingModal() {
     updateEstimateAndHints();
   }
 
-  appendRow();
+  appendRow(preselectEquipmentId);
   refreshWindowAvailability();
-  el("add-bk-row-btn").addEventListener("click", appendRow);
+  el("add-bk-row-btn").addEventListener("click", () => appendRow());
   el("bk-s").addEventListener("change", refreshWindowAvailability);
   el("bk-e").addEventListener("change", refreshWindowAvailability);
 
@@ -1324,6 +1441,21 @@ function openSettlementModal(bookingId) {
               ${canSettle ? "" : "disabled"} />
           </div>
         </div>
+
+        ${
+          canSettle
+            ? `<div style="margin-top:10px;">
+                 <span style="font-size:12px;color:var(--ink-muted);display:block;margin-bottom:6px;">Quick Rate Card Presets:</span>
+                 <div class="pill-group">
+                   <button type="button" class="pill-btn dmg-preset-btn" data-amt="450" data-note="Broken XLR/power cable (+৳450)">+ Cable (৳450)</button>
+                   <button type="button" class="pill-btn dmg-preset-btn" data-amt="550" data-note="Cracked plastic chair (+৳550)">+ Chair (৳550)</button>
+                   <button type="button" class="pill-btn dmg-preset-btn" data-amt="4500" data-note="Blown speaker/mixer repair (+৳4,500)">+ Speaker (৳4,500)</button>
+                   <button type="button" class="pill-btn dmg-clear-btn">Reset ৳0</button>
+                 </div>
+               </div>`
+            : ""
+        }
+
         <div class="field" style="margin-top:10px;">
           <label for="st-notes">Return condition &amp; damage notes</label>
           <textarea id="st-notes" name="damage_notes" class="textarea" ${canSettle ? "" : "disabled"}>${escapeHtml(bk.settlement?.damage_notes || "")}</textarea>
@@ -1382,6 +1514,24 @@ function openSettlementModal(bookingId) {
   if (canSettle) {
     el("st-date").addEventListener("input", renderBreakdown);
     el("st-dmg").addEventListener("input", renderBreakdown);
+    document.querySelectorAll(".dmg-preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cur = Number(el("st-dmg").value || 0);
+        el("st-dmg").value = String(cur + Number(btn.dataset.amt));
+        const existingNotes = el("st-notes").value.trim();
+        el("st-notes").value = existingNotes ? `${existingNotes}; ${btn.dataset.note}` : btn.dataset.note;
+        renderBreakdown();
+      });
+    });
+    const clearBtn = document.querySelector(".dmg-clear-btn");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        el("st-dmg").value = "0";
+        el("st-notes").value = "";
+        renderBreakdown();
+      });
+    }
+
     const form = el("settle-form");
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1580,6 +1730,7 @@ async function loadLiveData() {
 }
 
 function renderAll() {
+  renderHeroSimulator();
   updateConnectionUi();
   renderAuthControls();
   renderKpis();
@@ -1604,6 +1755,10 @@ function enablePreviewMode() {
 async function handleChatSubmit(text) {
   const prompt = text.trim();
   if (!prompt || state.chatLoading) return;
+  if (!state.aiOpen) {
+    state.aiOpen = true;
+    updateAiDrawerUi();
+  }
   state.chatMessages.push({ role: "user", content: prompt });
   state.chatLoading = true;
   renderChat();
@@ -1724,6 +1879,55 @@ function wireEvents() {
     btn.addEventListener("click", () => switchTab(btn.dataset.target));
   });
 
+  // Hero Simulator interactions
+  document.querySelectorAll(".sim-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.sim.tab = btn.dataset.sim;
+      document.querySelectorAll(".sim-tab").forEach((t) => {
+        t.setAttribute("aria-selected", t.dataset.sim === state.sim.tab ? "true" : "false");
+      });
+      el("sim-panel-quote").hidden = state.sim.tab !== "quote";
+      el("sim-panel-settle").hidden = state.sim.tab !== "settle";
+    });
+  });
+
+  document.querySelectorAll(".stepper-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.step;
+      const delta = Number(btn.dataset.delta);
+      const limits = {
+        chairs: [0, 200],
+        tables: [0, 35],
+        sound: [0, 4],
+        days: [1, 7],
+        late: [0, 5],
+      };
+      const [min, max] = limits[key];
+      state.sim[key] = Math.min(max, Math.max(min, state.sim[key] + delta));
+      renderHeroSimulator();
+    });
+  });
+
+  document.querySelectorAll(".sim-dmg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.sim.damage = Number(btn.dataset.dmg);
+      document.querySelectorAll(".sim-dmg-btn").forEach((b) => {
+        b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+      });
+      renderHeroSimulator();
+    });
+  });
+
+  // AI Drawer toggle
+  el("ai-toggle-btn").addEventListener("click", () => {
+    state.aiOpen = !state.aiOpen;
+    updateAiDrawerUi();
+  });
+  el("close-chat-btn").addEventListener("click", () => {
+    state.aiOpen = false;
+    updateAiDrawerUi();
+  });
+
   el("api-config-btn").addEventListener("click", openApiConfigModal);
   el("preview-toggle-btn").addEventListener("click", () => {
     if (state.previewMode) {
@@ -1764,31 +1968,61 @@ function wireEvents() {
     if (e.key === "Escape" && !el("modal-backdrop").hidden) closeModal();
   });
 
+  // Live filters & pills
+  document.querySelectorAll(".eq-cat-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      setEquipmentCategoryFilter(pill.dataset.cat);
+      refreshEquipment().catch((err) => setBanner(err.message, "danger"));
+    });
+  });
+  el("eq-search").addEventListener(
+    "input",
+    debounce(() => refreshEquipment().catch((err) => setBanner(err.message, "danger")), 200)
+  );
+  el("eq-start").addEventListener("change", () => refreshEquipment().catch((err) => setBanner(err.message, "danger")));
+  el("eq-end").addEventListener("change", () => refreshEquipment().catch((err) => setBanner(err.message, "danger")));
   el("equipment-filter-form").addEventListener("submit", (e) => {
     e.preventDefault();
     refreshEquipment().catch((err) => setBanner(err.message, "danger"));
   });
   el("eq-reset-btn").addEventListener("click", () => {
     el("eq-search").value = "";
-    el("eq-category").value = "";
+    setEquipmentCategoryFilter("");
     el("eq-start").value = "";
     el("eq-end").value = "";
     refreshEquipment().catch((err) => setBanner(err.message, "danger"));
   });
 
+  document.querySelectorAll(".bk-status-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      setBookingStatusFilter(pill.dataset.status);
+      refreshBookings().catch((err) => setBanner(err.message, "danger"));
+    });
+  });
+  el("bk-search").addEventListener(
+    "input",
+    debounce(() => refreshBookings().catch((err) => setBanner(err.message, "danger")), 200)
+  );
   el("booking-filter-form").addEventListener("submit", (e) => {
     e.preventDefault();
     refreshBookings().catch((err) => setBanner(err.message, "danger"));
   });
+
+  el("cust-search").addEventListener(
+    "input",
+    debounce(() => refreshCustomers().catch((err) => setBanner(err.message, "danger")), 200)
+  );
   el("customer-filter-form").addEventListener("submit", (e) => {
     e.preventDefault();
     refreshCustomers().catch((err) => setBanner(err.message, "danger"));
   });
 
+  el("policy-search").addEventListener("input", () => renderKnowledgeChunks());
+
   el("add-equipment-btn").addEventListener("click", () => openEquipmentModal());
   el("add-customer-btn").addEventListener("click", () => openCustomerModal());
-  el("add-booking-btn").addEventListener("click", openBookingModal);
-  el("dash-new-booking-btn").addEventListener("click", openBookingModal);
+  el("add-booking-btn").addEventListener("click", () => openBookingModal());
+  el("dash-new-booking-btn").addEventListener("click", () => openBookingModal());
   el("refresh-knowledge-btn").addEventListener("click", refreshKnowledge);
 
   document.querySelectorAll(".mcp-probe-btn").forEach((btn) => {

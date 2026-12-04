@@ -44,6 +44,12 @@
         </nav>
 
         <div class="topbar-controls">
+          <button type="button" id="ai-toggle-btn" class="btn-secondary btn-sm" hidden aria-expanded="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+            <span>AI Assistant</span>
+          </button>
           <button type="button" id="api-config-btn" class="status-pill" title="Server connection settings">
             <span id="connection-dot" class="badge badge-neutral">Connecting</span>
           </button>
@@ -75,12 +81,12 @@
             </h1>
             <p class="hero-lead">
               Built for event equipment, sound, lighting, and generator rental shops across Bangladesh.
-              Stop weekend double-bookings, track equipment currently out on rent, and settle late
-              fees and damage charges in BDT without counter arguments.
+              Prevent weekend double-bookings, track stock currently out on rent, and settle late fees
+              and damage charges in BDT with zero counter guesswork.
             </p>
             <div class="hero-actions">
               <button type="button" id="hero-demo-admin-btn" class="btn-primary btn-lg">
-                Launch Live Workspace (Owner)
+                Open Owner Workspace
               </button>
               <button type="button" id="hero-demo-staff-btn" class="btn-secondary btn-lg">
                 Counter Staff View
@@ -105,49 +111,89 @@
             </div>
           </div>
 
-          <div class="hero-showcase" aria-label="Sample live rental settlement preview">
-            <div class="showcase-head">
-              <div>
-                <div class="showcase-title">Counter Return Ledger</div>
-                <div class="showcase-sub">Booking BK-2026-001 · Tariq Mahmud</div>
-              </div>
-              <span class="badge badge-danger">2 Days Overdue</span>
+          <div class="hero-showcase" aria-label="Interactive rental quote and settlement simulator">
+            <div class="sim-tabs" role="tablist" aria-label="Interactive preview mode">
+              <button type="button" class="sim-tab" role="tab" data-sim="quote" aria-selected="true">
+                Quick Quote
+              </button>
+              <button type="button" class="sim-tab" role="tab" data-sim="settle" aria-selected="false">
+                Return Settlement
+              </button>
             </div>
-            <div class="showcase-items">
-              <div class="showcase-item-row">
-                <span>100x RFL Banquet Plastic Chair</span>
-                <span class="mono-num">৳2,500/day</span>
+
+            <div id="sim-panel-quote">
+              <div class="sim-controls">
+                <div class="sim-row">
+                  <div>
+                    <div class="sim-name">RFL Banquet Chairs</div>
+                    <div class="sim-rate mono-num">৳25/day · ৳50 deposit</div>
+                  </div>
+                  <div class="stepper">
+                    <button type="button" class="stepper-btn" data-step="chairs" data-delta="-25" aria-label="Decrease chairs">−</button>
+                    <span id="sim-chairs-val" class="mono-num stepper-val">100</span>
+                    <button type="button" class="stepper-btn" data-step="chairs" data-delta="25" aria-label="Increase chairs">+</button>
+                  </div>
+                </div>
+                <div class="sim-row">
+                  <div>
+                    <div class="sim-name">6ft Folding Tables</div>
+                    <div class="sim-rate mono-num">৳180/day · ৳300 deposit</div>
+                  </div>
+                  <div class="stepper">
+                    <button type="button" class="stepper-btn" data-step="tables" data-delta="-5" aria-label="Decrease tables">−</button>
+                    <span id="sim-tables-val" class="mono-num stepper-val">15</span>
+                    <button type="button" class="stepper-btn" data-step="tables" data-delta="5" aria-label="Increase tables">+</button>
+                  </div>
+                </div>
+                <div class="sim-row">
+                  <div>
+                    <div class="sim-name">JBL Sound System</div>
+                    <div class="sim-rate mono-num">৳5,500/day · ৳8,000 deposit</div>
+                  </div>
+                  <div class="stepper">
+                    <button type="button" class="stepper-btn" data-step="sound" data-delta="-1" aria-label="Decrease sound systems">−</button>
+                    <span id="sim-sound-val" class="mono-num stepper-val">1</span>
+                    <button type="button" class="stepper-btn" data-step="sound" data-delta="1" aria-label="Increase sound systems">+</button>
+                  </div>
+                </div>
+                <div class="sim-row">
+                  <div>
+                    <div class="sim-name">Event Duration (Days)</div>
+                    <div class="sim-rate">Inclusive booking window</div>
+                  </div>
+                  <div class="stepper">
+                    <button type="button" class="stepper-btn" data-step="days" data-delta="-1" aria-label="Decrease days">−</button>
+                    <span id="sim-days-val" class="mono-num stepper-val">2</span>
+                    <button type="button" class="stepper-btn" data-step="days" data-delta="1" aria-label="Increase days">+</button>
+                  </div>
+                </div>
               </div>
-              <div class="showcase-item-row">
-                <span>15x 6ft Folding Banquet Table</span>
-                <span class="mono-num">৳2,700/day</span>
-              </div>
-              <div class="showcase-item-row">
-                <span>1x JBL EON715 Sound System + Mixer</span>
-                <span class="mono-num">৳5,500/day</span>
-              </div>
+              <div id="sim-quote-output" class="showcase-calc"></div>
             </div>
-            <div class="showcase-calc">
-              <div class="ledger-row">
-                <span>3-day rental charge</span>
-                <span class="mono-num">৳32,100</span>
+
+            <div id="sim-panel-settle" hidden>
+              <div class="sim-controls">
+                <div class="sim-row">
+                  <div>
+                    <div class="sim-name">Late Return Days</div>
+                    <div class="sim-rate mono-num">৳5,500/day late fee on order</div>
+                  </div>
+                  <div class="stepper">
+                    <button type="button" class="stepper-btn" data-step="late" data-delta="-1" aria-label="Decrease late days">−</button>
+                    <span id="sim-late-val" class="mono-num stepper-val">1</span>
+                    <button type="button" class="stepper-btn" data-step="late" data-delta="1" aria-label="Increase late days">+</button>
+                  </div>
+                </div>
+                <div class="sim-damage-picks">
+                  <span class="sim-rate" style="display:block;margin-bottom:6px;">Condition check (Rate Card):</span>
+                  <div class="pill-group">
+                    <button type="button" class="pill-btn sim-dmg-btn" data-dmg="0" aria-pressed="false">Clean (৳0)</button>
+                    <button type="button" class="pill-btn sim-dmg-btn" data-dmg="450" aria-pressed="true">XLR Cable (৳450)</button>
+                    <button type="button" class="pill-btn sim-dmg-btn" data-dmg="4500" aria-pressed="false">Speaker Driver (৳4,500)</button>
+                  </div>
+                </div>
               </div>
-              <div class="ledger-row">
-                <span>Late fee (2 days × ৳5,500)</span>
-                <span class="mono-num">৳11,000</span>
-              </div>
-              <div class="ledger-row">
-                <span>Broken XLR cable (Rate Card)</span>
-                <span class="mono-num">৳450</span>
-              </div>
-              <div class="ledger-row">
-                <span>Less security deposit held</span>
-                <span class="mono-num">-৳15,000</span>
-              </div>
-              <div class="ledger-row total">
-                <span>Balance Due at Return</span>
-                <span class="mono-num" style="color: var(--danger);">৳28,550</span>
-              </div>
+              <div id="sim-settle-output" class="showcase-calc"></div>
             </div>
           </div>
         </div>
@@ -193,37 +239,6 @@
             </p>
           </article>
         </div>
-
-        <div class="pricing-band">
-          <div class="pricing-head">
-            <h2>Simple monthly plans for Bangladesh rental businesses</h2>
-            <p>Replace paper khata, scattered Excel sheets, and WhatsApp voice notes.</p>
-          </div>
-          <div class="pricing-grid">
-            <div class="pricing-card">
-              <div class="pricing-tier">Starter</div>
-              <div class="pricing-price mono-num">৳1,500 <span>/ month</span></div>
-              <p class="pricing-desc">For single-warehouse decorators and sound shops.</p>
-              <ul class="pricing-list">
-                <li>Up to 150 equipment SKUs</li>
-                <li>Date-overlap conflict protection</li>
-                <li>Customer registry &amp; deposit ledger</li>
-                <li>2 counter user accounts</li>
-              </ul>
-            </div>
-            <div class="pricing-card pricing-featured">
-              <div class="pricing-tier">Pro</div>
-              <div class="pricing-price mono-num">৳3,500 <span>/ month</span></div>
-              <p class="pricing-desc">For multi-crew event production and AV houses.</p>
-              <ul class="pricing-list">
-                <li>Unlimited SKUs &amp; live utilization analytics</li>
-                <li>Owner + Staff role permissions</li>
-                <li>Bangla / English AI counter assistant</li>
-                <li>Shop policy RAG &amp; printable receipts</li>
-              </ul>
-            </div>
-          </div>
-        </div>
       </div>
     </section>
 
@@ -254,13 +269,13 @@
           </div>
         </div>
 
-        <div id="tab-dashboard" class="dashboard-stack">
+        <div id="tab-dashboard" class="dashboard-stack tab-panel">
           <div class="dashboard-grid">
             <section class="panel">
               <div class="panel-header">
                 <div>
                   <h1 class="panel-title">Inventory Utilization by Category</h1>
-                  <p class="panel-subtitle">Currently committed units vs. free warehouse stock</p>
+                  <p class="panel-subtitle">Click a category to inspect live warehouse stock</p>
                 </div>
                 <button type="button" class="btn-secondary btn-sm dash-nav-btn" data-target="inventory">
                   Open Inventory
@@ -275,7 +290,7 @@
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title">Booking Status Mix</h2>
-                  <p class="panel-subtitle">Distribution across confirmed, out, overdue, and settled</p>
+                  <p class="panel-subtitle">Click a status to filter the bookings ledger</p>
                 </div>
                 <button type="button" class="btn-secondary btn-sm dash-nav-btn" data-target="bookings">
                   All Bookings
@@ -317,12 +332,12 @@
           </div>
         </div>
 
-        <div id="tab-inventory" class="panel" hidden>
+        <div id="tab-inventory" class="panel tab-panel" hidden>
           <div class="panel-header">
             <div>
               <h2 class="panel-title">Equipment Catalog &amp; Date Availability</h2>
               <p class="panel-subtitle">
-                Check exact remaining units across any event window before confirming an order.
+                Filter by category or date range, then book directly from any available SKU.
               </p>
             </div>
             <button type="button" id="add-equipment-btn" class="btn-primary">
@@ -333,23 +348,22 @@
             </button>
           </div>
           <div class="panel-body">
+            <div class="pill-group" id="eq-cat-pills" style="margin-bottom: 14px;" aria-label="Filter by category">
+              <button type="button" class="pill-btn eq-cat-pill" data-cat="" aria-pressed="true">All</button>
+              <button type="button" class="pill-btn eq-cat-pill" data-cat="Seating" aria-pressed="false">Seating</button>
+              <button type="button" class="pill-btn eq-cat-pill" data-cat="Tables" aria-pressed="false">Tables</button>
+              <button type="button" class="pill-btn eq-cat-pill" data-cat="Sound" aria-pressed="false">Sound</button>
+              <button type="button" class="pill-btn eq-cat-pill" data-cat="Lighting" aria-pressed="false">Lighting</button>
+              <button type="button" class="pill-btn eq-cat-pill" data-cat="Camera" aria-pressed="false">Camera</button>
+              <button type="button" class="pill-btn eq-cat-pill" data-cat="Power" aria-pressed="false">Power</button>
+            </div>
+
             <form id="equipment-filter-form" class="filter-bar">
               <div class="field field-grow">
                 <label for="eq-search">Search item or SKU</label>
-                <input id="eq-search" class="input" type="search" placeholder="e.g. Chair, JBL, Table" />
+                <input id="eq-search" class="input" type="search" placeholder="Type Chair, JBL, Table..." />
               </div>
-              <div class="field">
-                <label for="eq-category">Category</label>
-                <select id="eq-category" class="select">
-                  <option value="">All categories</option>
-                  <option value="Seating">Seating</option>
-                  <option value="Tables">Tables</option>
-                  <option value="Sound">Sound</option>
-                  <option value="Lighting">Lighting</option>
-                  <option value="Camera">Camera</option>
-                  <option value="Power">Power</option>
-                </select>
-              </div>
+              <input id="eq-category" type="hidden" value="" />
               <div class="field">
                 <label for="eq-start">From date</label>
                 <input id="eq-start" class="input" type="date" />
@@ -358,7 +372,7 @@
                 <label for="eq-end">To date</label>
                 <input id="eq-end" class="input" type="date" />
               </div>
-              <button type="submit" class="btn-primary">Check stock</button>
+              <button type="submit" class="btn-primary">Check dates</button>
               <button type="button" id="eq-reset-btn" class="btn-secondary">Reset</button>
             </form>
 
@@ -382,7 +396,7 @@
           </div>
         </div>
 
-        <div id="tab-bookings" class="panel" hidden>
+        <div id="tab-bookings" class="panel tab-panel" hidden>
           <div class="panel-header">
             <div>
               <h2 class="panel-title">Bookings &amp; Deposit Settlement</h2>
@@ -398,22 +412,21 @@
             </button>
           </div>
           <div class="panel-body">
+            <div class="pill-group" id="bk-status-pills" style="margin-bottom: 14px;" aria-label="Filter by status">
+              <button type="button" class="pill-btn bk-status-pill" data-status="" aria-pressed="true">All</button>
+              <button type="button" class="pill-btn bk-status-pill" data-status="confirmed" aria-pressed="false">Confirmed</button>
+              <button type="button" class="pill-btn bk-status-pill" data-status="checked_out" aria-pressed="false">Checked out</button>
+              <button type="button" class="pill-btn bk-status-pill" data-status="returned" aria-pressed="false">Returned</button>
+              <button type="button" class="pill-btn bk-status-pill" data-status="cancelled" aria-pressed="false">Cancelled</button>
+            </div>
+
             <form id="booking-filter-form" class="filter-bar">
               <div class="field field-grow">
                 <label for="bk-search">Search booking code or customer</label>
-                <input id="bk-search" class="input" type="search" placeholder="e.g. BK-2026 or Nusrat" />
+                <input id="bk-search" class="input" type="search" placeholder="Type BK-2026 or customer name..." />
               </div>
-              <div class="field">
-                <label for="bk-status">Status</label>
-                <select id="bk-status" class="select">
-                  <option value="">All statuses</option>
-                  <option value="confirmed">Confirmed</option>
-                  <option value="checked_out">Checked out</option>
-                  <option value="returned">Returned</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
-              </div>
-              <button type="submit" class="btn-secondary">Filter</button>
+              <input id="bk-status" type="hidden" value="" />
+              <button type="submit" class="btn-secondary">Search</button>
             </form>
 
             <div class="table-wrap">
@@ -435,7 +448,7 @@
           </div>
         </div>
 
-        <div id="tab-customers" class="panel" hidden>
+        <div id="tab-customers" class="panel tab-panel" hidden>
           <div class="panel-header">
             <div>
               <h2 class="panel-title">Walk-in &amp; Corporate Customers</h2>
@@ -454,7 +467,7 @@
             <form id="customer-filter-form" class="filter-bar">
               <div class="field field-grow">
                 <label for="cust-search">Search name, phone, or organization</label>
-                <input id="cust-search" class="input" type="search" placeholder="e.g. 01711 or Dhaka Wedding" />
+                <input id="cust-search" class="input" type="search" placeholder="Type 01711 or Dhaka Wedding..." />
               </div>
               <button type="submit" class="btn-secondary">Search</button>
             </form>
@@ -476,7 +489,7 @@
           </div>
         </div>
 
-        <div id="tab-knowledge" class="panel" hidden>
+        <div id="tab-knowledge" class="panel tab-panel" hidden>
           <div class="panel-header">
             <div>
               <h2 class="panel-title">Shop Policies &amp; Damage Rate Card</h2>
@@ -487,6 +500,11 @@
             <button type="button" id="refresh-knowledge-btn" class="btn-secondary btn-sm">Refresh policies</button>
           </div>
           <div class="panel-body">
+            <div class="field" style="margin-bottom: 14px; max-width: 380px;">
+              <label for="policy-search">Filter policy rules</label>
+              <input id="policy-search" class="input" type="search" placeholder="e.g. speaker, rain, 11:00 AM, chair..." />
+            </div>
+
             <div id="knowledge-list" class="grid-2" style="margin-bottom: 18px;"></div>
 
             <details class="dev-inspector">
@@ -510,13 +528,16 @@
         </div>
       </section>
 
-      <aside class="panel chat-drawer" aria-label="Counter AI Assistant">
+      <aside id="chat-drawer" class="panel chat-drawer" aria-label="Counter AI Assistant">
         <div class="panel-header">
           <div>
             <h2 class="panel-title">Counter AI Assistant</h2>
-            <p class="panel-subtitle">Check availability, calculate settlements, or ask shop rules (EN / বাংলা)</p>
+            <p class="panel-subtitle">Stock check, settlement math, or shop rules (EN / বাংলা)</p>
           </div>
-          <button type="button" id="clear-chat-btn" class="btn-ghost btn-sm">Clear</button>
+          <div style="display:flex;gap:4px;">
+            <button type="button" id="clear-chat-btn" class="btn-ghost btn-sm">Clear</button>
+            <button type="button" id="close-chat-btn" class="btn-ghost btn-sm" aria-label="Collapse AI Assistant">Hide</button>
+          </div>
         </div>
 
         <div id="chat-messages" class="chat-messages"></div>

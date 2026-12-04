@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-from app.core.exceptions import BadRequestError
+from app.core.exceptions import AppError, BadRequestError
 from app.integrations.embeddings.client import EmbeddingClient
 from app.modules.knowledge.models import KnowledgeChunk
 from app.modules.knowledge.repositories import KnowledgeRepository
@@ -109,12 +109,56 @@ class KnowledgeService:
         if not clean_query:
             return []
 
-        query_embedding = await self.embedding_client.embed_query(clean_query)
-        matches = await self.repo.search_similar(
-            query_embedding=query_embedding,
-            limit=limit,
-            max_distance=max_distance,
-        )
+        try:
+            query_embedding = await self.embedding_client.embed_query(clean_query)
+            matches = await self.repo.search_similar(
+                query_embedding=query_embedding,
+                limit=limit,
+                max_distance=max_distance,
+            )
+            return [
+                KnowledgeSearchResult(
+                    id=chunk.id,
+                    title=chunk.title,
+                    source_doc=chunk.source_doc,
+                    chunk_index=chunk.chunk_index,
+                    content=chunk.content,
+                    distance=round(distance, 4),
+                    similarity=round(1.0 - distance, 4),
+                )
+                for chunk, distance in matches
+            ]
+        except AppError:
+            return await self._keyword_fallback(clean_query, limit=limit)
+
+    async def _keyword_fallback(
+        self, query: str, limit: int = 4
+    ) -> list[KnowledgeSearchResult]:
+        stopwords = {
+            "the", "is", "are", "was", "for", "and", "or", "what", "how", "when",
+            "can", "do", "you", "your", "our", "policy", "rules", "rule", "about",
+            "in", "on", "of", "to", "a", "an", "with", "if", "per", "much",
+            "কি", "কী", "কত", "হয়", "হলে", "বা", "ও", "এর", "জন্য", "অনুযায়ী",
+        }
+        tokens = {
+            t for t in re.findall(r"[a-zA-Z0-9\u0980-\u09FF]+", query.lower())
+            if len(t) >= 2 and t not in stopwords
+        }
+        if not tokens:
+            return []
+
+        chunks = await self.repo.list_chunks()
+        scored: list[tuple[KnowledgeChunk, float]] = []
+        for chunk in chunks:
+            haystack = f"{chunk.title} {chunk.content}".lower()
+            hits = sum(1 for tok in tokens if tok in haystack)
+            if hits == 0:
+                continue
+            score = hits / len(tokens)
+            if score >= 0.25 or hits >= 2:
+                scored.append((chunk, min(0.95, 0.5 + score * 0.45)))
+
+        scored.sort(key=lambda item: item[1], reverse=True)
         return [
             KnowledgeSearchResult(
                 id=chunk.id,
@@ -122,10 +166,10 @@ class KnowledgeService:
                 source_doc=chunk.source_doc,
                 chunk_index=chunk.chunk_index,
                 content=chunk.content,
-                distance=round(distance, 4),
-                similarity=round(1.0 - distance, 4),
+                distance=round(1.0 - sim, 4),
+                similarity=round(sim, 4),
             )
-            for chunk, distance in matches
+            for chunk, sim in scored[:limit]
         ]
 
     async def ingest_directory(

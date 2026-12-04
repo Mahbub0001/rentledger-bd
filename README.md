@@ -10,7 +10,8 @@
 | --- | --- |
 | **GitHub Repository** | https://github.com/Mahbub0001/rentledger-bd |
 | **Demo Video (Google Drive)** | `<ADD_GOOGLE_DRIVE_VIDEO_LINK>` |
-| **Live Swagger UI (`/docs`)** | `<ADD_RENDER_LIVE_URL>/docs` |
+| **Live Swagger UI (`/docs`)** | https://rentledger-bd-api.onrender.com/docs |
+| **Live Web App** | https://rentledger-bd-api.onrender.com/ |
 
 > **Demo Accounts (seeded automatically):**
 > - **Owner / Admin** (`admin` role — full CRUD + settlements + ingest): `owner@rentledger.bd` / `Admin@123`
