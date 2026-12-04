@@ -1,0 +1,43 @@
+databases:
+  # Render PostgreSQL 16 includes the pgvector extension;
+  # alembic/versions/001_initial_schema.py runs `CREATE EXTENSION IF NOT EXISTS vector`.
+  - name: rentledger-db
+    databaseName: rentledger
+    user: rentledger
+    plan: free
+    postgresMajorVersion: "16"
+
+services:
+  - type: web
+    name: rentledger-bd
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    dockerCommand: sh -c "alembic upgrade head && python -m app.scripts.seed && uvicorn app.main:app --host 0.0.0.0 --port $PORT"
+    envVars:
+      # Set to your PostgreSQL connection string with the asyncpg driver:
+      # postgresql+asyncpg://<user>:<password>@<host>:5432/rentledger
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "1440"
+      - key: LLM_PROVIDER
+        value: groq
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: llama-3.3-70b-versatile
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.0-flash
+      # URL of the deployed embedding_service (FastEmbed /embed microservice)
+      - key: EMBEDDING_SERVICE_URL
+        sync: false
+      - key: EMBEDDING_DIM
+        value: "384"
