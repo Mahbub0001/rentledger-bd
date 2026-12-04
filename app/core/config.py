@@ -19,7 +19,7 @@ class Settings(BaseSettings):
 
     LLM_PROVIDER: str = "groq"
     GROQ_API_KEY: str = Field(..., min_length=1)
-    GROQ_MODEL: str = "llama-3.3-70b-versatile"
+    GROQ_MODEL: str = "openai/gpt-oss-120b"
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-2.0-flash"
 
