@@ -62,14 +62,53 @@ function formatChatMessage(text) {
   const lines = escaped.split(/\r?\n/);
   const parts = [];
   let inList = false;
+  let tableRows = [];
 
   const formatInline = (line) =>
     line
+      .replace(/&lt;br\s*\/?&gt;/gi, "<br>")
       .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
       .replace(/`([^`]+)`/g, '<code class="mono-num">$1</code>');
 
+  const flushTable = () => {
+    if (!tableRows.length) return;
+    const isSep = (cells) => cells.every((c) => /^:?-{2,}:?$/.test(c.trim()));
+    const parsed = tableRows.map((row) =>
+      row
+        .trim()
+        .replace(/^\|/, "")
+        .replace(/\|$/, "")
+        .split("|")
+        .map((c) => c.trim())
+    );
+    let html = '<div class="chat-table-wrap"><table class="chat-table">';
+    let bodyStart = 0;
+    if (parsed.length >= 2 && isSep(parsed[1])) {
+      html += `<thead><tr>${parsed[0].map((c) => `<th>${formatInline(c)}</th>`).join("")}</tr></thead>`;
+      bodyStart = 2;
+    }
+    html += "<tbody>";
+    for (let i = bodyStart; i < parsed.length; i++) {
+      if (isSep(parsed[i])) continue;
+      html += `<tr>${parsed[i].map((c) => `<td>${formatInline(c)}</td>`).join("")}</tr>`;
+    }
+    html += "</tbody></table></div>";
+    parts.push(html);
+    tableRows = [];
+  };
+
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
+    if (trimmed.startsWith("|") && trimmed.endsWith("|") && trimmed.includes("|")) {
+      if (inList) {
+        parts.push("</ul>");
+        inList = false;
+      }
+      tableRows.push(trimmed);
+      continue;
+    }
+    flushTable();
+
     const bulletMatch = trimmed.match(/^(?:[-•*]|\d+\.)\s+(.+)$/);
     if (bulletMatch) {
       if (!inList) {
@@ -87,8 +126,31 @@ function formatChatMessage(text) {
       }
     }
   }
+  flushTable();
   if (inList) parts.push("</ul>");
   return parts.join("") || `<p>${escaped}</p>`;
+}
+
+const TOOL_LABELS = {
+  check_equipment_availability: "Live Stock Check",
+  calculate_booking_settlement: "Settlement Calc",
+  list_active_bookings: "Live Bookings",
+  search_rental_policies: "Policy Lookup",
+};
+
+const SOURCE_LABELS = {
+  "late_return_rules.md": "Late Return Policy",
+  "damage_rate_card.md": "Damage Rate Card",
+  "deposit_and_weather.md": "Deposit & Weather Policy",
+  "booking_cancellation_policy.md": "Cancellation Policy",
+};
+
+function friendlyToolLabel(name) {
+  return TOOL_LABELS[name] || String(name || "").replaceAll("_", " ");
+}
+
+function friendlySourceLabel(name) {
+  return SOURCE_LABELS[name] || String(name || "").replace(/\.md$/i, "").replaceAll("_", " ");
 }
 
 function formatBdt(amount) {
@@ -759,10 +821,10 @@ function renderChat() {
     .map((m) => {
       const bubbleClass = m.role === "user" ? "chat-bubble-user" : "chat-bubble-assistant";
       const toolBadges = (m.tools_used || [])
-        .map((t) => `<span class="badge badge-teal">${escapeHtml(t)}</span>`)
+        .map((t) => `<span class="badge badge-teal">${escapeHtml(friendlyToolLabel(t))}</span>`)
         .join("");
       const sourceBadges = (m.sources || [])
-        .map((s) => `<span class="badge badge-neutral">${escapeHtml(s)}</span>`)
+        .map((s) => `<span class="badge badge-neutral">${escapeHtml(friendlySourceLabel(s))}</span>`)
         .join("");
       const meta = toolBadges || sourceBadges ? `<div class="chat-meta">${toolBadges}${sourceBadges}</div>` : "";
       const bodyHtml = m.role === "user" ? `<p>${escapeHtml(m.content)}</p>` : formatChatMessage(m.content);

@@ -131,7 +131,8 @@ def _build_system_prompt(rag_context_block: str) -> str:
         "for rules on late returns, damage charges, security deposits, weather/rain canopy, and cancellations.\n"
         "5. Missing Policy Guardrail: If the user asks about a policy or rule and no relevant policy chunks are found "
         "(both the pre-fetched Policy Context and `search_rental_policies` return empty/no match), explicitly state that "
-        "nothing relevant was found in the RentLedger BD policy knowledge base. Never invent shop policies.\n\n"
+        "nothing relevant was found in the RentLedger BD policy knowledge base. Never invent shop policies.\n"
+        "6. Formatting: Keep answers concise using clean bullet points and short bold labels. Avoid wide Markdown tables or HTML tags like <br>.\n\n"
         f"{rag_context_block}"
     )
 
