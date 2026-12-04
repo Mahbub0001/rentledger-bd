@@ -11,7 +11,7 @@ const state = {
   previewData: null,
   apiReachable: false,
   user: null,
-  activeTab: "inventory",
+  activeTab: "dashboard",
   equipment: [],
   customers: [],
   bookings: [],
@@ -99,7 +99,13 @@ function showToast(message, variant = "default") {
 }
 
 function setBanner(message, type = "warn") {
-  const box = el("global-status-banner");
+  const box = state.user || state.previewMode ? el("global-status-banner") : el("landing-status-banner");
+  const other = state.user || state.previewMode ? el("landing-status-banner") : el("global-status-banner");
+  if (other) {
+    other.hidden = true;
+    other.textContent = "";
+  }
+  if (!box) return;
   if (!message) {
     box.hidden = true;
     box.textContent = "";
@@ -115,7 +121,14 @@ function updateConnectionUi() {
   const apiBtn = el("api-config-btn");
   const previewBtn = el("preview-toggle-btn");
   const previewBanner = el("preview-banner");
-  const onboarding = el("onboarding-card");
+  const landing = el("landing-view");
+  const workspace = el("app-workspace");
+  const mainNav = el("main-nav");
+  const isActive = Boolean(state.user || state.previewMode);
+
+  landing.hidden = isActive;
+  workspace.hidden = !isActive;
+  mainNav.hidden = !isActive;
 
   if (state.previewMode) {
     dot.className = "badge badge-warn";
@@ -123,24 +136,21 @@ function updateConnectionUi() {
     apiBtn.hidden = false;
     previewBtn.hidden = true;
     previewBanner.hidden = false;
-    onboarding.hidden = true;
     setBanner("");
   } else if (state.apiReachable) {
     dot.className = "badge badge-ok";
     dot.textContent = "Connected";
     apiBtn.hidden = Boolean(state.user);
     previewBtn.hidden = Boolean(state.user);
-    previewBtn.textContent = "Try Demo Data";
+    previewBtn.textContent = "Explore Demo";
     previewBanner.hidden = true;
-    onboarding.hidden = Boolean(state.user);
   } else {
     dot.className = "badge badge-danger";
     dot.textContent = "Offline";
     apiBtn.hidden = false;
     previewBtn.hidden = false;
-    previewBtn.textContent = "Try Demo Data";
+    previewBtn.textContent = "Explore Demo";
     previewBanner.hidden = true;
-    onboarding.hidden = false;
   }
 }
 
@@ -163,7 +173,7 @@ function renderAuthControls() {
   }
 
   const writeDisabled = !isAdmin();
-  for (const id of ["add-equipment-btn", "add-booking-btn", "add-customer-btn"]) {
+  for (const id of ["add-equipment-btn", "add-booking-btn", "add-customer-btn", "dash-new-booking-btn"]) {
     const btn = el(id);
     if (btn) {
       btn.disabled = writeDisabled;
@@ -202,13 +212,241 @@ function renderKpis() {
   el("kpi-revenue").textContent = `${formatBdt(settledRevenue)} settled`;
 }
 
+function renderDashboard() {
+  renderUtilizationChart();
+  renderStatusChart();
+  renderFinancialChart();
+  renderActionQueue();
+}
+
+function renderUtilizationChart() {
+  const host = el("chart-utilization");
+  if (!state.equipment.length) {
+    host.innerHTML = `<div class="empty-state">Add equipment SKUs to visualize stock utilization.</div>`;
+    return;
+  }
+
+  const byCat = new Map();
+  for (const eq of state.equipment) {
+    const avail =
+      eq.available_quantity !== undefined
+        ? Number(eq.available_quantity)
+        : state.previewMode
+        ? computeAvailableQty(state.previewData, eq, todayIso(), todayIso())
+        : Number(eq.total_quantity);
+    const total = Number(eq.total_quantity || 0);
+    const committed = Math.max(0, total - avail);
+    const prev = byCat.get(eq.category) || { category: eq.category, total: 0, committed: 0 };
+    prev.total += total;
+    prev.committed += committed;
+    byCat.set(eq.category, prev);
+  }
+
+  const rows = Array.from(byCat.values()).sort((a, b) => {
+    const pctA = a.total ? a.committed / a.total : 0;
+    const pctB = b.total ? b.committed / b.total : 0;
+    return pctB - pctA;
+  });
+
+  host.innerHTML = `
+    <div class="bar-chart-list" role="img" aria-label="Inventory utilization by category">
+      ${rows
+        .map((r) => {
+          const pct = r.total ? Math.round((r.committed / r.total) * 100) : 0;
+          const fillColor = pct >= 80 ? "var(--danger)" : pct >= 40 ? "var(--accent)" : "var(--brand)";
+          return `
+            <div class="bar-row">
+              <div class="bar-row-top">
+                <span class="bar-row-label">${escapeHtml(r.category)}</span>
+                <span class="bar-row-meta mono-num">${r.committed}/${r.total} out (${pct}%)</span>
+              </div>
+              <div class="bar-track" aria-hidden="true">
+                <div class="bar-fill" style="width:${pct}%;background:${fillColor};"></div>
+              </div>
+            </div>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+}
+
+function renderStatusChart() {
+  const host = el("chart-status");
+  if (!state.bookings.length) {
+    host.innerHTML = `<div class="empty-state">Create bookings to see status breakdown.</div>`;
+    return;
+  }
+
+  const today = todayIso();
+  const counts = {
+    overdue: 0,
+    checked_out: 0,
+    confirmed: 0,
+    returned: 0,
+    cancelled: 0,
+  };
+  for (const b of state.bookings) {
+    if (b.status === "checked_out" && b.end_date < today) {
+      counts.overdue += 1;
+    } else if (counts[b.status] !== undefined) {
+      counts[b.status] += 1;
+    }
+  }
+
+  const segments = [
+    { key: "overdue", label: "Overdue", count: counts.overdue, color: "#b91c1c" },
+    { key: "checked_out", label: "Checked Out", count: counts.checked_out, color: "#d97706" },
+    { key: "confirmed", label: "Confirmed", count: counts.confirmed, color: "#0c6b63" },
+    { key: "returned", label: "Returned", count: counts.returned, color: "#15803d" },
+    { key: "cancelled", label: "Cancelled", count: counts.cancelled, color: "#94a3b8" },
+  ].filter((s) => s.count > 0);
+
+  const total = state.bookings.length;
+  const r = 48;
+  const c = 2 * Math.PI * r;
+  let offset = 0;
+
+  const circles = segments
+    .map((seg) => {
+      const dash = (seg.count / total) * c;
+      const svgSeg = `<circle cx="64" cy="64" r="${r}" fill="none" stroke="${seg.color}" stroke-width="18" stroke-dasharray="${dash.toFixed(2)} ${c.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 64 64)" />`;
+      offset += dash;
+      return svgSeg;
+    })
+    .join("");
+
+  host.innerHTML = `
+    <div class="status-chart-wrap">
+      <svg class="donut-svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Booking status donut chart">
+        <circle cx="64" cy="64" r="${r}" fill="none" stroke="var(--surface-subtle)" stroke-width="18" />
+        ${circles}
+        <text x="64" y="60" text-anchor="middle" font-size="22" font-weight="700" fill="var(--ink)" class="mono-num">${total}</text>
+        <text x="64" y="77" text-anchor="middle" font-size="11" fill="var(--ink-muted)">Bookings</text>
+      </svg>
+      <div class="chart-legend">
+        ${segments
+          .map(
+            (s) => `
+            <div class="legend-item">
+              <span class="legend-left">
+                <span class="legend-swatch" style="background:${s.color};"></span>
+                <span>${escapeHtml(s.label)}</span>
+              </span>
+              <strong class="mono-num">${s.count} (${Math.round((s.count / total) * 100)}%)</strong>
+            </div>
+          `
+          )
+          .join("")}
+      </div>
+    </div>
+  `;
+}
+
+function renderFinancialChart() {
+  const host = el("chart-financials");
+  let heldDeposits = 0;
+  let rentalEarned = 0;
+  let lateCollected = 0;
+  let damageRecovered = 0;
+
+  for (const b of state.bookings) {
+    if (b.status === "confirmed" || b.status === "checked_out") {
+      heldDeposits += Number(b.deposit_paid_bdt || 0);
+    }
+    if (b.status === "returned" && b.settlement) {
+      rentalEarned += Number(b.settlement.rental_charge_bdt || 0);
+      lateCollected += Number(b.settlement.late_fee_bdt || 0);
+      damageRecovered += Number(b.settlement.damage_charge_bdt || 0);
+    }
+  }
+
+  const metrics = [
+    { label: "Active Held Deposits", value: heldDeposits, color: "#0c6b63" },
+    { label: "Rental Revenue (Settled)", value: rentalEarned, color: "#15803d" },
+    { label: "Late Fees Collected", value: lateCollected, color: "#d97706" },
+    { label: "Damage Recovered", value: damageRecovered, color: "#b91c1c" },
+  ];
+
+  const maxVal = Math.max(1, ...metrics.map((m) => m.value));
+
+  host.innerHTML = `
+    <div class="bar-chart-list" role="img" aria-label="BDT revenue and deposit chart">
+      ${metrics
+        .map((m) => {
+          const pct = Math.max(m.value > 0 ? 6 : 0, Math.round((m.value / maxVal) * 100));
+          return `
+            <div class="bar-row">
+              <div class="bar-row-top">
+                <span class="bar-row-label">${escapeHtml(m.label)}</span>
+                <span class="mono-num" style="font-weight:700;">${formatBdt(m.value)}</span>
+              </div>
+              <div class="bar-track" aria-hidden="true">
+                <div class="bar-fill" style="width:${pct}%;background:${m.color};"></div>
+              </div>
+            </div>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+}
+
+function renderActionQueue() {
+  const list = el("action-queue-list");
+  const today = todayIso();
+  const items = state.bookings
+    .filter((b) => b.status === "checked_out" || b.status === "confirmed")
+    .sort((a, b) => {
+      const aOverdue = a.status === "checked_out" && a.end_date < today ? 0 : 1;
+      const bOverdue = b.status === "checked_out" && b.end_date < today ? 0 : 1;
+      if (aOverdue !== bOverdue) return aOverdue - bOverdue;
+      return a.end_date.localeCompare(b.end_date);
+    })
+    .slice(0, 4);
+
+  if (!items.length) {
+    list.innerHTML = `<div class="empty-state">All equipment returned and settled.</div>`;
+    return;
+  }
+
+  list.innerHTML = items
+    .map((bk) => {
+      const isOverdue = bk.status === "checked_out" && bk.end_date < today;
+      const actionBtn =
+        bk.status === "confirmed" && isAdmin()
+          ? `<button type="button" class="btn-secondary btn-sm q-dispatch-btn" data-id="${bk.id}">Dispatch</button>`
+          : isAdmin()
+          ? `<button type="button" class="btn-primary btn-sm q-settle-btn" data-id="${bk.id}">Settle</button>`
+          : `<button type="button" class="btn-secondary btn-sm q-settle-btn" data-id="${bk.id}">Inspect</button>`;
+      return `
+        <div class="queue-item ${isOverdue ? "queue-overdue" : ""}">
+          <div>
+            <div class="queue-title">
+              <span class="mono-num">${escapeHtml(bk.booking_code)}</span> · ${escapeHtml(bk.customer_name || "")}
+            </div>
+            <div class="queue-sub mono-num">
+              ${isOverdue ? `Overdue since ${escapeHtml(bk.end_date)}` : `Window: ${escapeHtml(bk.start_date)} to ${escapeHtml(bk.end_date)}`}
+            </div>
+          </div>
+          ${actionBtn}
+        </div>
+      `;
+    })
+    .join("");
+
+  list.querySelectorAll(".q-dispatch-btn").forEach((btn) => {
+    btn.addEventListener("click", () => handleDispatchBooking(Number(btn.dataset.id)));
+  });
+  list.querySelectorAll(".q-settle-btn").forEach((btn) => {
+    btn.addEventListener("click", () => openSettlementModal(Number(btn.dataset.id)));
+  });
+}
+
 function renderEquipmentTable() {
   const tbody = el("equipment-tbody");
   if (!state.equipment.length) {
-    const emptyMsg = state.user || state.previewMode
-      ? "No equipment matches your current filter."
-      : "Sign in above to view live shop inventory.";
-    tbody.innerHTML = `<tr><td colspan="8" class="empty-state">${emptyMsg}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-state">No equipment matches your current filter.</td></tr>`;
     return;
   }
 
@@ -280,10 +518,7 @@ function bookingStatusBadge(booking) {
 function renderBookingsTable() {
   const tbody = el("bookings-tbody");
   if (!state.bookings.length) {
-    const emptyMsg = state.user || state.previewMode
-      ? "No bookings match your current filter."
-      : "Sign in above to view active and past bookings.";
-    tbody.innerHTML = `<tr><td colspan="7" class="empty-state">${emptyMsg}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-state">No bookings match your current filter.</td></tr>`;
     return;
   }
 
@@ -348,10 +583,7 @@ function renderBookingsTable() {
 function renderCustomersTable() {
   const tbody = el("customers-tbody");
   if (!state.customers.length) {
-    const emptyMsg = state.user || state.previewMode
-      ? "No customers match your search."
-      : "Sign in above to view customer profiles.";
-    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">${emptyMsg}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">No customers match your search.</td></tr>`;
     return;
   }
 
@@ -439,7 +671,7 @@ function switchTab(tabName) {
   document.querySelectorAll(".nav-tab").forEach((btn) => {
     btn.setAttribute("aria-selected", btn.dataset.tab === tabName ? "true" : "false");
   });
-  for (const name of ["inventory", "bookings", "customers", "knowledge"]) {
+  for (const name of ["dashboard", "inventory", "bookings", "customers", "knowledge"]) {
     el(`tab-${name}`).hidden = name !== tabName;
   }
 }
@@ -513,6 +745,7 @@ async function performDemoLogin(email, password) {
     setToken(res.access_token);
     state.previewMode = false;
     state.user = res.user || (await api.me());
+    switchTab("dashboard");
     await loadLiveData();
     showToast(`Signed in as ${state.user.full_name || state.user.email}`, "ok");
   } catch (err) {
@@ -585,6 +818,7 @@ function openAuthModal(mode = "login") {
       state.previewMode = false;
       state.user = res.user || (await api.me());
       closeModal();
+      switchTab("dashboard");
       await loadLiveData();
       showToast(`Signed in as ${state.user.full_name || state.user.email}`, "ok");
     } catch (err) {
@@ -712,6 +946,7 @@ function openEquipmentModal(existing = null) {
           await api.createEquipment(payload);
         }
         await refreshEquipment();
+        renderDashboard();
       }
       closeModal();
       showToast(isEdit ? "Equipment updated." : "Equipment added.", "ok");
@@ -1022,6 +1257,7 @@ function openBookingModal() {
       } else {
         await api.createBooking(payload);
         await Promise.all([refreshBookings(), refreshEquipment()]);
+        renderDashboard();
       }
       closeModal();
       showToast("Booking confirmed.", "ok");
@@ -1163,6 +1399,7 @@ function openSettlementModal(bookingId) {
         } else {
           await api.settleBooking(bk.id, payload);
           await Promise.all([refreshBookings(), refreshEquipment()]);
+          renderDashboard();
         }
         closeModal();
         showToast(`${bk.booking_code} settled and marked returned.`, "ok");
@@ -1183,6 +1420,7 @@ async function handleDispatchBooking(id) {
     } else {
       await api.updateBooking(id, { status: "checked_out" });
       await Promise.all([refreshBookings(), refreshEquipment()]);
+      renderDashboard();
     }
     showToast(`${bk.booking_code} marked checked out.`, "ok");
   } catch (err) {
@@ -1199,6 +1437,7 @@ async function handleDeleteEquipment(id) {
     } else {
       await api.deleteEquipment(id);
       await refreshEquipment();
+      renderDashboard();
     }
     showToast("Equipment deleted.");
   } catch (err) {
@@ -1231,6 +1470,7 @@ async function handleDeleteBooking(id) {
     } else {
       await api.deleteBooking(id);
       await Promise.all([refreshBookings(), refreshEquipment()]);
+      renderDashboard();
     }
     showToast("Booking deleted.");
   } catch (err) {
@@ -1343,6 +1583,7 @@ function renderAll() {
   updateConnectionUi();
   renderAuthControls();
   renderKpis();
+  renderDashboard();
   renderEquipmentTable();
   renderBookingsTable();
   renderCustomersTable();
@@ -1355,6 +1596,7 @@ function enablePreviewMode() {
   if (!state.previewData) {
     state.previewData = createPreviewState();
   }
+  switchTab("dashboard");
   setBanner("");
   syncFromPreview();
 }
@@ -1433,6 +1675,7 @@ async function bootstrap() {
       if (state.previewMode) return;
       state.user = me;
       state.apiReachable = true;
+      switchTab("dashboard");
       await loadLiveData();
       return;
     } catch (err) {
@@ -1457,7 +1700,7 @@ async function bootstrap() {
   if (state.previewMode) return;
   if (!state.apiReachable) {
     setBanner(
-      `Cannot reach server at ${getDefaultBaseUrl()}. Click "Try Demo Data" or check your connection settings.`,
+      `Cannot reach server at ${getDefaultBaseUrl()}. Click "Explore Demo" or check connection settings.`,
       "warn"
     );
   } else {
@@ -1467,8 +1710,18 @@ async function bootstrap() {
 }
 
 function wireEvents() {
+  el("brand-home-btn").addEventListener("click", () => {
+    if (state.user || state.previewMode) {
+      switchTab("dashboard");
+    }
+  });
+
   document.querySelectorAll(".nav-tab").forEach((tab) => {
     tab.addEventListener("click", () => switchTab(tab.dataset.tab));
+  });
+
+  document.querySelectorAll(".dash-nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.target));
   });
 
   el("api-config-btn").addEventListener("click", openApiConfigModal);
@@ -1487,21 +1740,21 @@ function wireEvents() {
     bootstrap();
   });
 
-  el("demo-admin-btn").addEventListener("click", () => {
+  el("hero-demo-admin-btn").addEventListener("click", () => {
     if (state.apiReachable) {
       performDemoLogin("owner@rentledger.bd", "Admin@123");
     } else {
       enablePreviewMode();
     }
   });
-  el("demo-staff-btn").addEventListener("click", () => {
+  el("hero-demo-staff-btn").addEventListener("click", () => {
     if (state.apiReachable) {
       performDemoLogin("staff@rentledger.bd", "Staff@123");
     } else {
       enablePreviewMode();
     }
   });
-  el("onboarding-login-btn").addEventListener("click", () => openAuthModal("login"));
+  el("hero-login-btn").addEventListener("click", () => openAuthModal("login"));
 
   el("modal-close-btn").addEventListener("click", closeModal);
   el("modal-backdrop").addEventListener("click", (e) => {
@@ -1535,6 +1788,7 @@ function wireEvents() {
   el("add-equipment-btn").addEventListener("click", () => openEquipmentModal());
   el("add-customer-btn").addEventListener("click", () => openCustomerModal());
   el("add-booking-btn").addEventListener("click", openBookingModal);
+  el("dash-new-booking-btn").addEventListener("click", openBookingModal);
   el("refresh-knowledge-btn").addEventListener("click", refreshKnowledge);
 
   document.querySelectorAll(".mcp-probe-btn").forEach((btn) => {
