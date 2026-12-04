@@ -975,6 +975,60 @@ tr:last-child td {
   padding: 12px 14px;
 }
 
+.policy-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.policy-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.policy-card-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.policy-card-body {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink-muted);
+}
+
+.policy-card-body p {
+  margin: 0 0 6px;
+}
+
+.policy-card-body p:last-child {
+  margin-bottom: 0;
+}
+
+.policy-card-body ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.policy-card-body li {
+  margin-bottom: 4px;
+}
+
+.policy-card-body strong {
+  color: var(--ink);
+}
+
 .dev-inspector summary {
   cursor: pointer;
   font-size: 13.5px;

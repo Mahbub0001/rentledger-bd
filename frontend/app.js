@@ -782,6 +782,20 @@ function renderCustomersTable() {
   });
 }
 
+function formatPolicyBody(rawContent) {
+  const lines = String(rawContent || "").split(/\r?\n/);
+  const cleaned = lines.filter((line) => {
+    const t = line.trim();
+    return !(t.startsWith("# ") || t.startsWith("## ") || t.startsWith("### "));
+  });
+  const text = (cleaned.length ? cleaned : lines)
+    .join("\n")
+    .replaceAll("`start_date`", "event start date")
+    .replaceAll("`end_date`", "event end date")
+    .replaceAll("`deposit_paid_bdt`", "security deposit");
+  return formatChatMessage(text);
+}
+
 function renderKnowledgeChunks() {
   const box = el("knowledge-list");
   const filterText = (el("policy-search")?.value || "").trim().toLowerCase();
@@ -803,13 +817,13 @@ function renderKnowledgeChunks() {
   box.innerHTML = visible
     .map(
       (chunk) => `
-      <div class="ledger-box" style="margin-top:0;">
-        <div style="font-weight:700;font-size:14px;">${escapeHtml(chunk.title || "Shop Policy")}</div>
-        <div class="mono-num" style="font-size:12px;color:var(--ink-muted);margin-bottom:6px;">
-          ${escapeHtml(chunk.source_doc || "")}
+      <article class="policy-card">
+        <div class="policy-card-head">
+          <h3 class="policy-card-title">${escapeHtml(chunk.title || "Shop Policy")}</h3>
+          <span class="badge badge-neutral">${escapeHtml(friendlySourceLabel(chunk.source_doc || ""))}</span>
         </div>
-        <div style="font-size:13.5px;">${escapeHtml(chunk.content)}</div>
-      </div>
+        <div class="policy-card-body">${formatPolicyBody(chunk.content)}</div>
+      </article>
     `
     )
     .join("");
