@@ -3,7 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>RentLedger BD — Equipment Rental & Deposit Management</title>
+    <title>RentLedger BD — Event Equipment Rental & Deposit Ledger</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
@@ -11,35 +17,35 @@
       <div class="topbar-inner">
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
               <path d="M4 6h16M4 12h10M4 18h16" />
               <circle cx="18" cy="12" r="2.5" />
             </svg>
           </span>
-          <span>RentLedger BD</span>
+          <span class="brand-name">RentLedger BD</span>
         </div>
 
-        <nav class="nav-tabs" role="tablist" aria-label="Primary sections">
+        <nav class="nav-tabs" role="tablist" aria-label="Workspace sections">
           <button type="button" class="nav-tab" role="tab" data-tab="inventory" aria-selected="true">
-            Inventory & Availability
+            Inventory
           </button>
           <button type="button" class="nav-tab" role="tab" data-tab="bookings" aria-selected="false">
-            Bookings & Settlement
+            Bookings &amp; Settlement
           </button>
           <button type="button" class="nav-tab" role="tab" data-tab="customers" aria-selected="false">
             Customers
           </button>
           <button type="button" class="nav-tab" role="tab" data-tab="knowledge" aria-selected="false">
-            Policy RAG & MCP
+            Policies &amp; AI
           </button>
         </nav>
 
         <div class="topbar-controls">
-          <button type="button" id="api-config-btn" class="btn-secondary btn-sm" title="Configure API URL">
-            <span id="connection-dot" class="badge badge-neutral">API: Checking</span>
+          <button type="button" id="api-config-btn" class="status-pill" title="Backend connection settings">
+            <span id="connection-dot" class="badge badge-neutral">Connecting</span>
           </button>
-          <button type="button" id="preview-toggle-btn" class="btn-secondary btn-sm">
-            Preview Sample Data
+          <button type="button" id="preview-toggle-btn" class="btn-secondary btn-sm" hidden>
+            Try Demo Data
           </button>
           <div id="auth-controls"></div>
         </div>
@@ -48,44 +54,66 @@
 
     <div id="preview-banner" class="preview-banner" hidden>
       <div class="preview-banner-inner">
-        <span>
-          Preview Mode active — showing realistic sample data locally (not connected to FastAPI).
-        </span>
+        <span>Demo mode active — exploring sample Dhaka event rental records locally.</span>
         <button type="button" id="exit-preview-btn" class="btn-secondary btn-sm">
-          Switch to Live API
+          Connect Live Server
         </button>
       </div>
     </div>
 
     <main class="workspace">
-      <section aria-live="polite">
+      <section class="main-column" aria-live="polite">
         <div id="global-status-banner" class="alert alert-warn" hidden></div>
+
+        <div id="onboarding-card" class="onboarding-card" hidden>
+          <div class="onboarding-copy">
+            <h1 class="onboarding-title">Event equipment stock, conflict checks, and BDT deposit settlement</h1>
+            <p class="onboarding-desc">
+              Sign in with a counter account to manage live bookings and settlements, or launch local demo mode.
+            </p>
+          </div>
+          <div class="onboarding-actions">
+            <button type="button" id="demo-admin-btn" class="btn-primary">
+              Demo Sign in (Owner)
+            </button>
+            <button type="button" id="demo-staff-btn" class="btn-secondary">
+              Demo Sign in (Staff)
+            </button>
+            <button type="button" id="onboarding-login-btn" class="btn-ghost">
+              Use custom account
+            </button>
+          </div>
+        </div>
 
         <div class="kpi-strip" id="kpi-strip">
           <div class="kpi-card">
             <div class="kpi-label">Equipment SKUs</div>
             <div class="kpi-value mono-num" id="kpi-equipment">0</div>
+            <div class="kpi-sub mono-num" id="kpi-equipment-units">0 total units</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Active Rentals</div>
             <div class="kpi-value mono-num" id="kpi-active">0</div>
+            <div class="kpi-sub" id="kpi-active-sub">Confirmed &amp; out</div>
           </div>
-          <div class="kpi-card">
+          <div class="kpi-card" id="kpi-overdue-card">
             <div class="kpi-label">Overdue Returns</div>
             <div class="kpi-value mono-num" id="kpi-overdue">0</div>
+            <div class="kpi-sub" id="kpi-overdue-sub">Past return date</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Held Deposits (BDT)</div>
-            <div class="kpi-value mono-num" id="kpi-deposits">0</div>
+            <div class="kpi-label">Held Deposits</div>
+            <div class="kpi-value mono-num" id="kpi-deposits">৳0</div>
+            <div class="kpi-sub mono-num" id="kpi-revenue">৳0 settled</div>
           </div>
         </div>
 
         <div id="tab-inventory" class="panel">
           <div class="panel-header">
             <div>
-              <h1 class="panel-title">Equipment Catalog & Date Availability</h1>
+              <h2 class="panel-title">Equipment Catalog &amp; Date Availability</h2>
               <p class="panel-subtitle">
-                Check exact remaining stock across any booking date range before confirming an event order.
+                Check exact remaining units across any event window before confirming an order.
               </p>
             </div>
             <button type="button" id="add-equipment-btn" class="btn-primary">
@@ -148,9 +176,9 @@
         <div id="tab-bookings" class="panel" hidden>
           <div class="panel-header">
             <div>
-              <h2 class="panel-title">Bookings & Deposit Settlement</h2>
+              <h2 class="panel-title">Bookings &amp; Deposit Settlement</h2>
               <p class="panel-subtitle">
-                Prevent date conflicts automatically and settle late fees, damages, and deposit refunds at return.
+                Block date overlaps automatically, dispatch orders, and settle late or damage charges on return.
               </p>
             </div>
             <button type="button" id="add-booking-btn" class="btn-primary">
@@ -201,9 +229,9 @@
         <div id="tab-customers" class="panel" hidden>
           <div class="panel-header">
             <div>
-              <h2 class="panel-title">Walk-in & Corporate Customers</h2>
+              <h2 class="panel-title">Walk-in &amp; Corporate Customers</h2>
               <p class="panel-subtitle">
-                Keep phone and event-organizer contact records ready for fast counter bookings.
+                Verified phone, organization, and NID records for faster counter dispatch.
               </p>
             </div>
             <button type="button" id="add-customer-btn" class="btn-primary">
@@ -230,6 +258,7 @@
                     <th>Organization</th>
                     <th>Address</th>
                     <th>NID / Ref</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody id="customers-tbody"></tbody>
@@ -241,30 +270,33 @@
         <div id="tab-knowledge" class="panel" hidden>
           <div class="panel-header">
             <div>
-              <h2 class="panel-title">Policy Knowledge Chunks (RAG) & MCP Inspector</h2>
+              <h2 class="panel-title">Shop Policies &amp; Damage Rate Card</h2>
               <p class="panel-subtitle">
-                Inspect stored pgvector rental policy chunks and test the live /mcp JSON-RPC endpoint.
+                Official late return rules, rain canopy terms, and repair rates used by the counter assistant.
               </p>
             </div>
-            <button type="button" id="refresh-knowledge-btn" class="btn-secondary btn-sm">Refresh chunks</button>
+            <button type="button" id="refresh-knowledge-btn" class="btn-secondary btn-sm">Refresh policies</button>
           </div>
           <div class="panel-body">
-            <h3 class="panel-title" style="font-size: 15px; margin-bottom: 10px;">Ingested Policy Chunks</h3>
-            <div id="knowledge-list" class="grid-2" style="margin-bottom: 20px;"></div>
+            <div id="knowledge-list" class="grid-2" style="margin-bottom: 18px;"></div>
 
-            <h3 class="panel-title" style="font-size: 15px; margin-bottom: 8px;">MCP Endpoint Probe (/mcp)</h3>
-            <div class="filter-bar">
-              <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="tools/list">
-                List MCP Tools
-              </button>
-              <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="resources/list">
-                List MCP Resources
-              </button>
-              <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="prompts/list">
-                List MCP Prompts
-              </button>
-            </div>
-            <pre id="mcp-output" class="ledger-box mono-num" style="overflow-x: auto; font-size: 12px; margin: 0;">Click a probe button to query POST /mcp (or switch to Preview Mode for sample schema).</pre>
+            <details class="dev-inspector">
+              <summary>Developer Integrations (MCP JSON-RPC Probe)</summary>
+              <div class="dev-inspector-body">
+                <div class="filter-bar" style="margin-bottom: 10px;">
+                  <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="tools/list">
+                    List MCP Tools
+                  </button>
+                  <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="resources/list">
+                    List MCP Resources
+                  </button>
+                  <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="prompts/list">
+                    List MCP Prompts
+                  </button>
+                </div>
+                <pre id="mcp-output" class="ledger-box mono-num" style="overflow-x: auto; font-size: 12px; margin: 0;">Select an MCP method to query POST /mcp.</pre>
+              </div>
+            </details>
           </div>
         </div>
       </section>
@@ -272,26 +304,26 @@
       <aside class="panel chat-drawer" aria-label="AI Rental Assistant">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">AI Rental Assistant</h2>
-            <p class="panel-subtitle">Tools for live DB math + RAG for shop policies</p>
+            <h2 class="panel-title">Counter AI Assistant</h2>
+            <p class="panel-subtitle">Check availability, calculate settlements, or ask shop rules (EN / বাংলা)</p>
           </div>
           <button type="button" id="clear-chat-btn" class="btn-ghost btn-sm">Clear</button>
         </div>
 
         <div id="chat-messages" class="chat-messages"></div>
 
-        <div class="chat-prompts" aria-label="Sample prompts">
+        <div class="chat-prompts" aria-label="Quick prompts">
           <button type="button" class="chip-btn chat-suggestion" data-prompt="আগামী শুক্রবার ৫০টি চেয়ার ও ১০টি টেবিল available আছে?">
             50 chairs Friday free?
           </button>
           <button type="button" class="chip-btn chat-suggestion" data-prompt="BK-2026-001 booking-এর settlement কত হবে?">
             BK-2026-001 settlement?
           </button>
-          <button type="button" class="chip-btn chat-suggestion" data-prompt="Speaker cone burn hole বা ৪ ঘণ্টা late হলে policy অনুযায়ী কত কাটা হয়?">
-            Damage & late policy?
+          <button type="button" class="chip-btn chat-suggestion" data-prompt="কোন কোন equipment এখন বাইরে বা overdue আছে?">
+            Active &amp; overdue?
           </button>
-          <button type="button" class="chip-btn chat-suggestion" data-prompt="Do you rent heavy construction cranes?">
-            Test out-of-scope RAG
+          <button type="button" class="chip-btn chat-suggestion" data-prompt="Speaker cone burn hole বা ৪ ঘণ্টা late হলে policy অনুযায়ী কত কাটা হয়?">
+            Damage &amp; late policy?
           </button>
         </div>
 
@@ -308,6 +340,8 @@
         </form>
       </aside>
     </main>
+
+    <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
 
     <div id="modal-backdrop" class="modal-backdrop" hidden>
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">

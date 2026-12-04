@@ -150,6 +150,14 @@ export const api = {
     return request("/api/v1/customers", { method: "POST", body: payload });
   },
 
+  updateCustomer(id, payload) {
+    return request(`/api/v1/customers/${id}`, { method: "PATCH", body: payload });
+  },
+
+  deleteCustomer(id) {
+    return request(`/api/v1/customers/${id}`, { method: "DELETE" });
+  },
+
   listBookings(filters) {
     return request(`/api/v1/bookings${buildQuery(filters)}`);
   },
@@ -160,6 +168,10 @@ export const api = {
 
   createBooking(payload) {
     return request("/api/v1/bookings", { method: "POST", body: payload });
+  },
+
+  updateBooking(id, payload) {
+    return request(`/api/v1/bookings/${id}`, { method: "PATCH", body: payload });
   },
 
   deleteBooking(id) {

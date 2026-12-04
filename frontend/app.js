@@ -16,6 +16,7 @@ const state = {
   customers: [],
   bookings: [],
   knowledgeChunks: [],
+  chatLoading: false,
   chatMessages: [
     {
       role: "assistant",
@@ -38,6 +39,40 @@ function escapeHtml(value) {
     .replaceAll("'", "&#39;");
 }
 
+function formatChatMessage(text) {
+  const escaped = escapeHtml(text || "");
+  const lines = escaped.split(/\r?\n/);
+  const parts = [];
+  let inList = false;
+
+  const formatInline = (line) =>
+    line
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+      .replace(/`([^`]+)`/g, '<code class="mono-num">$1</code>');
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    const bulletMatch = trimmed.match(/^(?:[-•*]|\d+\.)\s+(.+)$/);
+    if (bulletMatch) {
+      if (!inList) {
+        parts.push("<ul>");
+        inList = true;
+      }
+      parts.push(`<li>${formatInline(bulletMatch[1])}</li>`);
+    } else {
+      if (inList) {
+        parts.push("</ul>");
+        inList = false;
+      }
+      if (trimmed) {
+        parts.push(`<p>${formatInline(trimmed)}</p>`);
+      }
+    }
+  }
+  if (inList) parts.push("</ul>");
+  return parts.join("") || `<p>${escaped}</p>`;
+}
+
 function formatBdt(amount) {
   const num = Number(amount || 0);
   return `৳${num.toLocaleString("en-US")}`;
@@ -49,6 +84,18 @@ function todayIso() {
 
 function isAdmin() {
   return state.user && String(state.user.role || "").toLowerCase() === "admin";
+}
+
+function showToast(message, variant = "default") {
+  const region = el("toast-region");
+  if (!region) return;
+  const node = document.createElement("div");
+  node.className = `toast ${variant === "ok" ? "toast-ok" : variant === "danger" ? "toast-danger" : ""}`;
+  node.textContent = message;
+  region.appendChild(node);
+  setTimeout(() => {
+    node.remove();
+  }, 3200);
 }
 
 function setBanner(message, type = "warn") {
@@ -65,32 +112,41 @@ function setBanner(message, type = "warn") {
 
 function updateConnectionUi() {
   const dot = el("connection-dot");
+  const apiBtn = el("api-config-btn");
   const previewBtn = el("preview-toggle-btn");
   const previewBanner = el("preview-banner");
+  const onboarding = el("onboarding-card");
 
   if (state.previewMode) {
     dot.className = "badge badge-warn";
-    dot.textContent = "Preview";
+    dot.textContent = "Demo Mode";
+    apiBtn.hidden = false;
     previewBtn.hidden = true;
     previewBanner.hidden = false;
+    onboarding.hidden = true;
     setBanner("");
   } else if (state.apiReachable) {
     dot.className = "badge badge-ok";
-    dot.textContent = "API: Online";
-    previewBtn.hidden = false;
-    previewBtn.textContent = "Preview Sample Data";
+    dot.textContent = "Connected";
+    apiBtn.hidden = Boolean(state.user);
+    previewBtn.hidden = Boolean(state.user);
+    previewBtn.textContent = "Try Demo Data";
     previewBanner.hidden = true;
+    onboarding.hidden = Boolean(state.user);
   } else {
     dot.className = "badge badge-danger";
-    dot.textContent = "API: Offline";
+    dot.textContent = "Offline";
+    apiBtn.hidden = false;
     previewBtn.hidden = false;
-    previewBtn.textContent = "Preview Sample Data";
+    previewBtn.textContent = "Try Demo Data";
     previewBanner.hidden = true;
+    onboarding.hidden = false;
   }
 }
 
 function renderAuthControls() {
   const container = el("auth-controls");
+  container.className = "auth-controls";
   if (!state.user) {
     container.innerHTML = `
       <button type="button" id="open-login-btn" class="btn-primary btn-sm">Sign in</button>
@@ -100,7 +156,7 @@ function renderAuthControls() {
     const roleClass = isAdmin() ? "badge-teal" : "badge-neutral";
     container.innerHTML = `
       <span class="badge ${roleClass}">${escapeHtml(state.user.role)}</span>
-      <span style="font-size:13px;font-weight:600;">${escapeHtml(state.user.full_name || state.user.email)}</span>
+      <span style="font-size:13.5px;font-weight:600;">${escapeHtml(state.user.full_name || state.user.email)}</span>
       <button type="button" id="logout-btn" class="btn-ghost btn-sm">Sign out</button>
     `;
     el("logout-btn").addEventListener("click", handleLogout);
@@ -111,13 +167,13 @@ function renderAuthControls() {
     const btn = el(id);
     if (btn) {
       btn.disabled = writeDisabled;
-      btn.title = writeDisabled ? "Admin login required for writes" : "";
+      btn.title = writeDisabled ? "Owner/Admin sign-in required for edits" : "";
     }
   }
 }
 
 function renderKpis() {
-  el("kpi-equipment").textContent = String(state.equipment.length);
+  const totalUnits = state.equipment.reduce((sum, e) => sum + Number(e.total_quantity || 0), 0);
   const active = state.bookings.filter(
     (b) => b.status === "confirmed" || b.status === "checked_out"
   );
@@ -126,16 +182,33 @@ function renderKpis() {
     (b) => b.status === "checked_out" && b.end_date < today
   );
   const deposits = active.reduce((sum, b) => sum + Number(b.deposit_paid_bdt || 0), 0);
+  const settledRevenue = state.bookings
+    .filter((b) => b.status === "returned" && b.settlement)
+    .reduce(
+      (sum, b) =>
+        sum +
+        Number(b.settlement.rental_charge_bdt || 0) +
+        Number(b.settlement.late_fee_bdt || 0) +
+        Number(b.settlement.damage_charge_bdt || 0),
+      0
+    );
 
+  el("kpi-equipment").textContent = String(state.equipment.length);
+  el("kpi-equipment-units").textContent = `${totalUnits.toLocaleString("en-US")} total units`;
   el("kpi-active").textContent = String(active.length);
   el("kpi-overdue").textContent = String(overdue.length);
+  el("kpi-overdue-card").classList.toggle("kpi-alert", overdue.length > 0);
   el("kpi-deposits").textContent = formatBdt(deposits);
+  el("kpi-revenue").textContent = `${formatBdt(settledRevenue)} settled`;
 }
 
 function renderEquipmentTable() {
   const tbody = el("equipment-tbody");
   if (!state.equipment.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="empty-state">No equipment found.</td></tr>`;
+    const emptyMsg = state.user || state.previewMode
+      ? "No equipment matches your current filter."
+      : "Sign in above to view live shop inventory.";
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-state">${emptyMsg}</td></tr>`;
     return;
   }
 
@@ -157,7 +230,7 @@ function renderEquipmentTable() {
              <button type="button" class="btn-secondary btn-sm eq-edit-btn" data-id="${item.id}">Edit</button>
              <button type="button" class="btn-ghost btn-sm eq-del-btn" data-id="${item.id}">Delete</button>
            </div>`
-        : `<span class="badge badge-neutral">Read only</span>`;
+        : `<span class="badge badge-neutral">View only</span>`;
 
       return `
         <tr>
@@ -207,7 +280,10 @@ function bookingStatusBadge(booking) {
 function renderBookingsTable() {
   const tbody = el("bookings-tbody");
   if (!state.bookings.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="empty-state">No bookings found.</td></tr>`;
+    const emptyMsg = state.user || state.previewMode
+      ? "No bookings match your current filter."
+      : "Sign in above to view active and past bookings.";
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-state">${emptyMsg}</td></tr>`;
     return;
   }
 
@@ -216,14 +292,21 @@ function renderBookingsTable() {
       const itemsText = (bk.items || [])
         .map((i) => `${i.quantity}x ${i.equipment_name || `#${i.equipment_id}`}`)
         .join(", ");
+      const canDispatch = isAdmin() && bk.status === "confirmed";
       const canSettle = isAdmin() && (bk.status === "confirmed" || bk.status === "checked_out");
+      const canDelete = isAdmin() && bk.status !== "returned";
       const actionHtml = `
         <div class="action-stack">
-          <button type="button" class="btn-secondary btn-sm bk-view-btn" data-id="${bk.id}">
-            ${canSettle ? "Settle" : "Ledger"}
+          ${
+            canDispatch
+              ? `<button type="button" class="btn-secondary btn-sm bk-dispatch-btn" data-id="${bk.id}">Dispatch</button>`
+              : ""
+          }
+          <button type="button" class="${canSettle ? "btn-primary" : "btn-secondary"} btn-sm bk-view-btn" data-id="${bk.id}">
+            ${canSettle ? "Settle" : "Receipt"}
           </button>
           ${
-            isAdmin() && bk.status !== "returned"
+            canDelete
               ? `<button type="button" class="btn-ghost btn-sm bk-del-btn" data-id="${bk.id}">Delete</button>`
               : ""
           }
@@ -249,6 +332,10 @@ function renderBookingsTable() {
     })
     .join("");
 
+  tbody.querySelectorAll(".bk-dispatch-btn").forEach((btn) => {
+    btn.addEventListener("click", () => handleDispatchBooking(Number(btn.dataset.id)));
+  });
+
   tbody.querySelectorAll(".bk-view-btn").forEach((btn) => {
     btn.addEventListener("click", () => openSettlementModal(Number(btn.dataset.id)));
   });
@@ -261,40 +348,61 @@ function renderBookingsTable() {
 function renderCustomersTable() {
   const tbody = el("customers-tbody");
   if (!state.customers.length) {
-    tbody.innerHTML = `<tr><td colspan="5" class="empty-state">No customers found.</td></tr>`;
+    const emptyMsg = state.user || state.previewMode
+      ? "No customers match your search."
+      : "Sign in above to view customer profiles.";
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">${emptyMsg}</td></tr>`;
     return;
   }
 
   tbody.innerHTML = state.customers
-    .map(
-      (c) => `
-      <tr>
-        <td style="font-weight:600;">${escapeHtml(c.name)}</td>
-        <td class="mono-num nowrap">${escapeHtml(c.phone)}</td>
-        <td>${escapeHtml(c.organization || "Walk-in")}</td>
-        <td>${escapeHtml(c.address || "—")}</td>
-        <td class="mono-num nowrap">${escapeHtml(c.nid_or_ref || "—")}</td>
-      </tr>
-    `
-    )
+    .map((c) => {
+      const adminActions = isAdmin()
+        ? `<div class="action-stack">
+             <button type="button" class="btn-secondary btn-sm cust-edit-btn" data-id="${c.id}">Edit</button>
+             <button type="button" class="btn-ghost btn-sm cust-del-btn" data-id="${c.id}">Delete</button>
+           </div>`
+        : `<span class="badge badge-neutral">View only</span>`;
+      return `
+        <tr>
+          <td style="font-weight:600;">${escapeHtml(c.name)}</td>
+          <td class="mono-num nowrap">${escapeHtml(c.phone)}</td>
+          <td>${escapeHtml(c.organization || "Walk-in")}</td>
+          <td>${escapeHtml(c.address || "—")}</td>
+          <td class="mono-num nowrap">${escapeHtml(c.nid_or_ref || "—")}</td>
+          <td>${adminActions}</td>
+        </tr>
+      `;
+    })
     .join("");
+
+  tbody.querySelectorAll(".cust-edit-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const cust = state.customers.find((x) => x.id === Number(btn.dataset.id));
+      if (cust) openCustomerModal(cust);
+    });
+  });
+
+  tbody.querySelectorAll(".cust-del-btn").forEach((btn) => {
+    btn.addEventListener("click", () => handleDeleteCustomer(Number(btn.dataset.id)));
+  });
 }
 
 function renderKnowledgeChunks() {
   const box = el("knowledge-list");
   if (!state.knowledgeChunks.length) {
-    box.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No knowledge chunks loaded yet.</div>`;
+    box.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No policy documents ingested yet. Run ingest or ask the assistant after ingesting shop policies.</div>`;
     return;
   }
   box.innerHTML = state.knowledgeChunks
     .map(
       (chunk) => `
       <div class="ledger-box" style="margin-top:0;">
-        <div style="font-weight:700;font-size:14px;">${escapeHtml(chunk.title || "Policy Chunk")}</div>
+        <div style="font-weight:700;font-size:14px;">${escapeHtml(chunk.title || "Shop Policy")}</div>
         <div class="mono-num" style="font-size:12px;color:var(--ink-muted);margin-bottom:6px;">
           ${escapeHtml(chunk.source_doc || "")}
         </div>
-        <div style="font-size:13px;">${escapeHtml(chunk.content)}</div>
+        <div style="font-size:13.5px;">${escapeHtml(chunk.content)}</div>
       </div>
     `
     )
@@ -303,19 +411,26 @@ function renderKnowledgeChunks() {
 
 function renderChat() {
   const list = el("chat-messages");
-  list.innerHTML = state.chatMessages
+  const bubbles = state.chatMessages
     .map((m) => {
       const bubbleClass = m.role === "user" ? "chat-bubble-user" : "chat-bubble-assistant";
       const toolBadges = (m.tools_used || [])
-        .map((t) => `<span class="badge badge-teal">Tool: ${escapeHtml(t)}</span>`)
+        .map((t) => `<span class="badge badge-teal">${escapeHtml(t)}</span>`)
         .join("");
       const sourceBadges = (m.sources || [])
-        .map((s) => `<span class="badge badge-neutral">RAG: ${escapeHtml(s)}</span>`)
+        .map((s) => `<span class="badge badge-neutral">${escapeHtml(s)}</span>`)
         .join("");
       const meta = toolBadges || sourceBadges ? `<div class="chat-meta">${toolBadges}${sourceBadges}</div>` : "";
-      return `<div class="chat-bubble ${bubbleClass}">${escapeHtml(m.content)}${meta}</div>`;
+      const bodyHtml = m.role === "user" ? `<p>${escapeHtml(m.content)}</p>` : formatChatMessage(m.content);
+      return `<div class="chat-bubble ${bubbleClass}">${bodyHtml}${meta}</div>`;
     })
     .join("");
+
+  const thinkingHtml = state.chatLoading
+    ? `<div class="chat-bubble chat-bubble-assistant chat-bubble-thinking">Checking inventory &amp; policies...</div>`
+    : "";
+
+  list.innerHTML = bubbles + thinkingHtml;
   list.scrollTop = list.scrollHeight;
 }
 
@@ -392,10 +507,23 @@ function attachBlurValidation(form) {
   });
 }
 
+async function performDemoLogin(email, password) {
+  try {
+    const res = await api.login({ email, password });
+    setToken(res.access_token);
+    state.previewMode = false;
+    state.user = res.user || (await api.me());
+    await loadLiveData();
+    showToast(`Signed in as ${state.user.full_name || state.user.email}`, "ok");
+  } catch (err) {
+    setBanner(err.message || "Demo sign-in failed.", "danger");
+  }
+}
+
 function openAuthModal(mode = "login") {
   const isReg = mode === "register";
   openModal(
-    isReg ? "Create Account" : "Sign in to RentLedger BD",
+    isReg ? "Create Counter Account" : "Sign in to RentLedger BD",
     `
       <div style="display:flex;gap:8px;margin-bottom:14px;">
         <button type="button" id="auth-tab-login" class="${!isReg ? "btn-primary" : "btn-secondary"} btn-sm">Sign in</button>
@@ -413,8 +541,8 @@ function openAuthModal(mode = "login") {
             <div class="field" style="margin-bottom:12px;">
               <label for="auth-role">Role</label>
               <select id="auth-role" name="role" class="select">
-                <option value="staff">Staff (Read + AI Chat)</option>
-                <option value="admin">Admin (Owner / Full Writes)</option>
+                <option value="staff">Staff (Read + AI Assistant)</option>
+                <option value="admin">Admin (Owner / Full Counter Writes)</option>
               </select>
             </div>`
             : ""
@@ -458,6 +586,7 @@ function openAuthModal(mode = "login") {
       state.user = res.user || (await api.me());
       closeModal();
       await loadLiveData();
+      showToast(`Signed in as ${state.user.full_name || state.user.email}`, "ok");
     } catch (err) {
       form.querySelector('[name="password"]').value = "";
       showModalError(form, err.message || "Authentication failed", err.fieldErrors);
@@ -467,26 +596,25 @@ function openAuthModal(mode = "login") {
 
 function openApiConfigModal() {
   openModal(
-    "API Connection Settings",
+    "Server Connection",
     `
       <form id="api-config-form">
         <div class="field" style="margin-bottom:12px;">
-          <label for="api-url-input">FastAPI Base URL</label>
+          <label for="api-url-input">Backend Base URL</label>
           <input id="api-url-input" name="base_url" class="input mono-num" value="${escapeHtml(getDefaultBaseUrl())}" required />
           <span style="font-size:12px;color:var(--ink-muted);">
-            Default for local dev: http://127.0.0.1:8000 (or same origin on Render).
+            Leave as current origin when hosted together, or point to your deployed FastAPI URL.
           </span>
         </div>
         <div class="modal-footer" style="padding:12px 0 0;border-top:0;">
-          <button type="submit" class="btn-primary">Save & reconnect</button>
+          <button type="submit" class="btn-primary">Save &amp; reconnect</button>
         </div>
       </form>
     `
   );
   el("api-config-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const val = el("api-url-input").value;
-    setApiBaseUrl(val);
+    setApiBaseUrl(el("api-url-input").value);
     state.previewMode = false;
     closeModal();
     await bootstrap();
@@ -586,43 +714,45 @@ function openEquipmentModal(existing = null) {
         await refreshEquipment();
       }
       closeModal();
+      showToast(isEdit ? "Equipment updated." : "Equipment added.", "ok");
     } catch (err) {
       showModalError(form, err.message, err.fieldErrors);
     }
   });
 }
 
-function openCustomerModal() {
+function openCustomerModal(existing = null) {
+  const isEdit = Boolean(existing);
   openModal(
-    "Add Customer",
+    isEdit ? `Edit ${existing.name}` : "Add Customer",
     `
       <form id="customer-form">
         <div class="grid-2">
           <div class="field">
             <label for="c-name">Customer name</label>
-            <input id="c-name" name="name" class="input" required />
+            <input id="c-name" name="name" class="input" required value="${escapeHtml(existing?.name || "")}" />
             <div class="field-error" data-field-error="name"></div>
           </div>
           <div class="field">
             <label for="c-phone">Phone number</label>
-            <input id="c-phone" name="phone" class="input mono-num" required placeholder="017XXXXXXXX" />
+            <input id="c-phone" name="phone" class="input mono-num" required placeholder="017XXXXXXXX" value="${escapeHtml(existing?.phone || "")}" />
             <div class="field-error" data-field-error="phone"></div>
           </div>
           <div class="field">
             <label for="c-org">Organization (optional)</label>
-            <input id="c-org" name="organization" class="input" />
+            <input id="c-org" name="organization" class="input" value="${escapeHtml(existing?.organization || "")}" />
           </div>
           <div class="field">
             <label for="c-nid">NID / Ref (optional)</label>
-            <input id="c-nid" name="nid_or_ref" class="input mono-num" />
+            <input id="c-nid" name="nid_or_ref" class="input mono-num" value="${escapeHtml(existing?.nid_or_ref || "")}" />
           </div>
         </div>
         <div class="field" style="margin-top:12px;">
           <label for="c-addr">Address</label>
-          <input id="c-addr" name="address" class="input" />
+          <input id="c-addr" name="address" class="input" value="${escapeHtml(existing?.address || "")}" />
         </div>
         <div class="modal-footer" style="padding:14px 0 0;margin-top:14px;">
-          <button type="submit" class="btn-primary">Save customer</button>
+          <button type="submit" class="btn-primary">${isEdit ? "Save changes" : "Save customer"}</button>
         </div>
       </form>
     `
@@ -636,19 +766,28 @@ function openCustomerModal() {
     const payload = {
       name: String(fd.get("name")).trim(),
       phone: String(fd.get("phone")).trim(),
-      organization: String(fd.get("organization") || "").trim(),
-      nid_or_ref: String(fd.get("nid_or_ref") || "").trim(),
-      address: String(fd.get("address") || "").trim(),
+      organization: String(fd.get("organization") || "").trim() || null,
+      nid_or_ref: String(fd.get("nid_or_ref") || "").trim() || null,
+      address: String(fd.get("address") || "").trim() || null,
     };
     try {
       if (state.previewMode) {
-        state.previewData.customers.unshift({ id: state.previewData.nextIds.customers++, ...payload });
+        if (isEdit) {
+          Object.assign(existing, payload);
+        } else {
+          state.previewData.customers.unshift({ id: state.previewData.nextIds.customers++, ...payload });
+        }
         syncFromPreview();
       } else {
-        await api.createCustomer(payload);
+        if (isEdit) {
+          await api.updateCustomer(existing.id, payload);
+        } else {
+          await api.createCustomer(payload);
+        }
         await refreshCustomers();
       }
       closeModal();
+      showToast(isEdit ? "Customer updated." : "Customer saved.", "ok");
     } catch (err) {
       showModalError(form, err.message, err.fieldErrors);
     }
@@ -676,7 +815,7 @@ function openBookingModal() {
           </div>
           <div class="field">
             <label for="bk-dep">Security deposit paid (BDT)</label>
-            <input id="bk-dep" name="deposit_paid_bdt" type="number" min="0" class="input mono-num" value="5000" required />
+            <input id="bk-dep" name="deposit_paid_bdt" type="number" min="0" class="input mono-num" value="0" required />
           </div>
           <div class="field">
             <label for="bk-s">Start date</label>
@@ -693,8 +832,10 @@ function openBookingModal() {
             <strong style="font-size:13px;">Equipment Items</strong>
             <button type="button" id="add-bk-row-btn" class="btn-secondary btn-sm">+ Add item</button>
           </div>
-          <div id="bk-items-rows" style="display:flex;flex-direction:column;gap:8px;"></div>
+          <div id="bk-items-rows" style="display:flex;flex-direction:column;gap:10px;"></div>
         </div>
+
+        <div id="bk-estimate-box" class="ledger-box" style="margin-top:14px;"></div>
 
         <div class="modal-footer" style="padding:14px 0 0;margin-top:14px;">
           <button type="submit" class="btn-primary">Confirm booking</button>
@@ -704,25 +845,121 @@ function openBookingModal() {
   );
 
   const rowsWrap = el("bk-items-rows");
+  const depInput = el("bk-dep");
+  let depositManuallyEdited = false;
+  let availabilityByEqId = new Map(state.equipment.map((e) => [e.id, e.total_quantity]));
+
+  depInput.addEventListener("input", () => {
+    depositManuallyEdited = true;
+  });
+
+  async function refreshWindowAvailability() {
+    const startDate = el("bk-s").value;
+    const endDate = el("bk-e").value;
+    if (!startDate || !endDate || endDate < startDate) return;
+    if (state.previewMode) {
+      availabilityByEqId = new Map(
+        state.previewData.equipment.map((eq) => [
+          eq.id,
+          computeAvailableQty(state.previewData, eq, startDate, endDate),
+        ])
+      );
+    } else {
+      try {
+        const list = await api.listEquipment({ start_date: startDate, end_date: endDate });
+        availabilityByEqId = new Map(list.map((eq) => [eq.id, eq.available_quantity ?? eq.total_quantity]));
+      } catch {
+        return;
+      }
+    }
+    updateEstimateAndHints();
+  }
+
+  function updateEstimateAndHints() {
+    const startVal = el("bk-s").value;
+    const endVal = el("bk-e").value;
+    const msDay = 86400000;
+    const days =
+      startVal && endVal && endVal >= startVal
+        ? Math.max(1, Math.round((new Date(`${endVal}T00:00:00`) - new Date(`${startVal}T00:00:00`)) / msDay) + 1)
+        : 1;
+
+    let estRental = 0;
+    let suggestedDeposit = 0;
+
+    rowsWrap.querySelectorAll(".bk-row").forEach((row) => {
+      const eqId = Number(row.querySelector(".bk-item-eq").value);
+      const qty = Math.max(0, Number(row.querySelector(".bk-item-qty").value || 0));
+      const eq = state.equipment.find((x) => x.id === eqId);
+      const hintEl = row.querySelector(".bk-row-hint");
+      if (eq) {
+        const free = availabilityByEqId.get(eqId) ?? eq.total_quantity;
+        estRental += qty * eq.daily_rate_bdt * days;
+        suggestedDeposit += qty * eq.deposit_per_unit_bdt;
+        if (qty > free) {
+          hintEl.textContent = `Conflict: only ${free} free for selected dates (requested ${qty}).`;
+          hintEl.className = "bk-row-hint hint-danger";
+        } else {
+          hintEl.textContent = `${free} free for selected dates · ${formatBdt(eq.daily_rate_bdt)}/day · ${formatBdt(eq.deposit_per_unit_bdt)} deposit/unit`;
+          hintEl.className = "bk-row-hint";
+        }
+      }
+    });
+
+    if (!depositManuallyEdited) {
+      depInput.value = String(suggestedDeposit);
+    }
+
+    el("bk-estimate-box").innerHTML = `
+      <div class="ledger-row"><span>Duration</span><span class="mono-num">${days} day${days === 1 ? "" : "s"}</span></div>
+      <div class="ledger-row"><span>Estimated rental total</span><span class="mono-num">${formatBdt(estRental)}</span></div>
+      <div class="ledger-row">
+        <span>Suggested security deposit</span>
+        <span>
+          <strong class="mono-num">${formatBdt(suggestedDeposit)}</strong>
+          <button type="button" id="apply-suggested-dep" class="btn-ghost btn-sm" style="min-height:28px;padding:0 8px;margin-left:6px;">Use</button>
+        </span>
+      </div>
+    `;
+    el("apply-suggested-dep").addEventListener("click", () => {
+      depositManuallyEdited = false;
+      depInput.value = String(suggestedDeposit);
+    });
+  }
+
   function appendRow() {
     const row = document.createElement("div");
-    row.className = "grid-2";
-    row.style.gridTemplateColumns = "1fr 110px";
+    row.className = "bk-row";
     row.innerHTML = `
       <select class="select bk-item-eq">${eqOpts}</select>
       <input type="number" min="1" value="1" class="input mono-num bk-item-qty" aria-label="Quantity" />
+      <button type="button" class="btn-ghost btn-sm bk-row-rm" aria-label="Remove item" style="min-height:44px;">×</button>
+      <div class="bk-row-hint"></div>
     `;
+    row.querySelector(".bk-item-eq").addEventListener("change", updateEstimateAndHints);
+    row.querySelector(".bk-item-qty").addEventListener("input", updateEstimateAndHints);
+    row.querySelector(".bk-row-rm").addEventListener("click", () => {
+      if (rowsWrap.querySelectorAll(".bk-row").length > 1) {
+        row.remove();
+        updateEstimateAndHints();
+      }
+    });
     rowsWrap.appendChild(row);
+    updateEstimateAndHints();
   }
+
   appendRow();
+  refreshWindowAvailability();
   el("add-bk-row-btn").addEventListener("click", appendRow);
+  el("bk-s").addEventListener("change", refreshWindowAvailability);
+  el("bk-e").addEventListener("change", refreshWindowAvailability);
 
   const form = el("booking-form");
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(form);
     const items = [];
-    rowsWrap.querySelectorAll(".grid-2").forEach((r) => {
+    rowsWrap.querySelectorAll(".bk-row").forEach((r) => {
       const eqId = Number(r.querySelector(".bk-item-eq").value);
       const qty = Number(r.querySelector(".bk-item-qty").value);
       if (eqId && qty > 0) items.push({ equipment_id: eqId, quantity: qty });
@@ -787,10 +1024,38 @@ function openBookingModal() {
         await Promise.all([refreshBookings(), refreshEquipment()]);
       }
       closeModal();
+      showToast("Booking confirmed.", "ok");
     } catch (err) {
       showModalError(form, err.message, err.fieldErrors);
     }
   });
+}
+
+function buildReceiptText(bk, calc) {
+  const balance = calc.net_payable_bdt;
+  const line =
+    balance >= 0
+      ? `Customer Pays Extra: BDT ${balance.toLocaleString("en-US")}`
+      : `Refund to Customer: BDT ${Math.abs(balance).toLocaleString("en-US")}`;
+  const itemsList = (bk.items || [])
+    .map((i) => `- ${i.quantity}x ${i.equipment_name || `#${i.equipment_id}`}`)
+    .join("\n");
+  return [
+    `RentLedger BD — Return Settlement Receipt`,
+    `Booking: ${bk.booking_code}`,
+    `Customer: ${bk.customer_name} (${bk.customer_phone || ""})`,
+    `Booked Window: ${bk.start_date} to ${bk.end_date}`,
+    `Actual Return: ${el("st-date")?.value || bk.settlement?.actual_return_date || todayIso()}`,
+    ``,
+    `Items:`,
+    itemsList,
+    ``,
+    `Rental Charge: BDT ${calc.rental_charge_bdt.toLocaleString("en-US")}`,
+    `Late Fee (${calc.late_days} late days): BDT ${calc.late_fee_bdt.toLocaleString("en-US")}`,
+    `Damage Charge: BDT ${calc.damage_charge_bdt.toLocaleString("en-US")}`,
+    `Less Security Deposit: -BDT ${calc.deposit_applied_bdt.toLocaleString("en-US")}`,
+    `${line}`,
+  ].join("\n");
 }
 
 function openSettlementModal(bookingId) {
@@ -824,29 +1089,33 @@ function openSettlementModal(bookingId) {
           </div>
         </div>
         <div class="field" style="margin-top:10px;">
-          <label for="st-notes">Return condition & damage notes</label>
+          <label for="st-notes">Return condition &amp; damage notes</label>
           <textarea id="st-notes" name="damage_notes" class="textarea" ${canSettle ? "" : "disabled"}>${escapeHtml(bk.settlement?.damage_notes || "")}</textarea>
         </div>
 
         <div id="settle-ledger-preview" class="ledger-box"></div>
 
-        ${
-          canSettle
-            ? `<div class="modal-footer" style="padding:14px 0 0;margin-top:14px;">
-                 <button type="submit" class="btn-primary">Confirm return & settle</button>
-               </div>`
-            : ""
-        }
+        <div class="modal-footer" style="padding:14px 0 0;margin-top:14px;">
+          <button type="button" id="copy-receipt-btn" class="btn-secondary btn-sm">Copy Receipt</button>
+          <button type="button" id="print-receipt-btn" class="btn-secondary btn-sm">Print</button>
+          ${
+            canSettle
+              ? `<button type="submit" class="btn-primary">Confirm return &amp; settle</button>`
+              : ""
+          }
+        </div>
       </form>
     `
   );
 
+  let latestCalc = null;
+
   function renderBreakdown() {
-    const calc =
+    latestCalc =
       bk.settlement && bk.status === "returned"
         ? bk.settlement
         : computeSettlementPreview(bk, el("st-date").value, el("st-dmg").value);
-    const balance = calc.net_payable_bdt;
+    const balance = latestCalc.net_payable_bdt;
     const balanceText =
       balance >= 0
         ? `Customer pays extra: ${formatBdt(balance)}`
@@ -854,15 +1123,26 @@ function openSettlementModal(bookingId) {
     const balanceColor = balance > 0 ? "var(--danger)" : "var(--ok)";
 
     el("settle-ledger-preview").innerHTML = `
-      <div class="ledger-row"><span>Rental charge</span><span class="mono-num">${formatBdt(calc.rental_charge_bdt)}</span></div>
-      <div class="ledger-row"><span>Late fee (${calc.late_days} late days)</span><span class="mono-num">${formatBdt(calc.late_fee_bdt)}</span></div>
-      <div class="ledger-row"><span>Damage charge</span><span class="mono-num">${formatBdt(calc.damage_charge_bdt)}</span></div>
-      <div class="ledger-row"><span>Less security deposit paid</span><span class="mono-num">-${formatBdt(calc.deposit_applied_bdt)}</span></div>
+      <div class="ledger-row"><span>Rental charge</span><span class="mono-num">${formatBdt(latestCalc.rental_charge_bdt)}</span></div>
+      <div class="ledger-row"><span>Late fee (${latestCalc.late_days} late days)</span><span class="mono-num">${formatBdt(latestCalc.late_fee_bdt)}</span></div>
+      <div class="ledger-row"><span>Damage charge</span><span class="mono-num">${formatBdt(latestCalc.damage_charge_bdt)}</span></div>
+      <div class="ledger-row"><span>Less security deposit paid</span><span class="mono-num">-${formatBdt(latestCalc.deposit_applied_bdt)}</span></div>
       <div class="ledger-row total"><span>Final Settlement</span><span class="mono-num" style="color:${balanceColor};">${balanceText}</span></div>
     `;
   }
 
   renderBreakdown();
+  el("copy-receipt-btn").addEventListener("click", async () => {
+    if (!latestCalc) return;
+    try {
+      await navigator.clipboard.writeText(buildReceiptText(bk, latestCalc));
+      showToast("Receipt copied to clipboard.", "ok");
+    } catch {
+      showToast("Could not access clipboard.", "danger");
+    }
+  });
+  el("print-receipt-btn").addEventListener("click", () => window.print());
+
   if (canSettle) {
     el("st-date").addEventListener("input", renderBreakdown);
     el("st-dmg").addEventListener("input", renderBreakdown);
@@ -885,10 +1165,28 @@ function openSettlementModal(bookingId) {
           await Promise.all([refreshBookings(), refreshEquipment()]);
         }
         closeModal();
+        showToast(`${bk.booking_code} settled and marked returned.`, "ok");
       } catch (err) {
         showModalError(form, err.message, err.fieldErrors);
       }
     });
+  }
+}
+
+async function handleDispatchBooking(id) {
+  const bk = state.bookings.find((b) => b.id === id);
+  if (!bk) return;
+  try {
+    if (state.previewMode) {
+      bk.status = "checked_out";
+      syncFromPreview();
+    } else {
+      await api.updateBooking(id, { status: "checked_out" });
+      await Promise.all([refreshBookings(), refreshEquipment()]);
+    }
+    showToast(`${bk.booking_code} marked checked out.`, "ok");
+  } catch (err) {
+    setBanner(err.message, "danger");
   }
 }
 
@@ -902,6 +1200,23 @@ async function handleDeleteEquipment(id) {
       await api.deleteEquipment(id);
       await refreshEquipment();
     }
+    showToast("Equipment deleted.");
+  } catch (err) {
+    setBanner(err.message, "danger");
+  }
+}
+
+async function handleDeleteCustomer(id) {
+  if (!window.confirm("Delete this customer record?")) return;
+  try {
+    if (state.previewMode) {
+      state.previewData.customers = state.previewData.customers.filter((c) => c.id !== id);
+      syncFromPreview();
+    } else {
+      await api.deleteCustomer(id);
+      await refreshCustomers();
+    }
+    showToast("Customer deleted.");
   } catch (err) {
     setBanner(err.message, "danger");
   }
@@ -917,6 +1232,7 @@ async function handleDeleteBooking(id) {
       await api.deleteBooking(id);
       await Promise.all([refreshBookings(), refreshEquipment()]);
     }
+    showToast("Booking deleted.");
   } catch (err) {
     setBanner(err.message, "danger");
   }
@@ -925,12 +1241,15 @@ async function handleDeleteBooking(id) {
 function handleLogout() {
   setToken("");
   state.user = null;
+  state.equipment = [];
+  state.customers = [];
+  state.bookings = [];
+  state.knowledgeChunks = [];
   if (state.previewMode) {
     state.previewMode = false;
   }
-  renderAuthControls();
-  updateConnectionUi();
-  setBanner("Signed out.", "info");
+  renderAll();
+  showToast("Signed out.");
 }
 
 function syncFromPreview() {
@@ -1012,7 +1331,7 @@ async function loadLiveData() {
     await Promise.all([refreshEquipment(), refreshCustomers(), refreshBookings(), refreshKnowledge()]);
   } catch (err) {
     if (err.status === 401) {
-      setBanner("Sign in to load protected inventory and booking data.", "info");
+      setBanner("");
     } else {
       setBanner(err.message, "warn");
     }
@@ -1042,8 +1361,9 @@ function enablePreviewMode() {
 
 async function handleChatSubmit(text) {
   const prompt = text.trim();
-  if (!prompt) return;
+  if (!prompt || state.chatLoading) return;
   state.chatMessages.push({ role: "user", content: prompt });
+  state.chatLoading = true;
   renderChat();
   el("chat-input").value = "";
   el("chat-send-btn").disabled = true;
@@ -1065,11 +1385,12 @@ async function handleChatSubmit(text) {
   } catch (err) {
     state.chatMessages.push({
       role: "assistant",
-      content: `Error (${err.status || "network"}): ${err.message}`,
+      content: `Request failed (${err.status || "network"}): ${err.message}`,
       tools_used: [],
       sources: [],
     });
   } finally {
+    state.chatLoading = false;
     el("chat-send-btn").disabled = false;
     renderChat();
   }
@@ -1136,11 +1457,11 @@ async function bootstrap() {
   if (state.previewMode) return;
   if (!state.apiReachable) {
     setBanner(
-      `FastAPI backend not reachable at ${getDefaultBaseUrl()}. Start your backend or click "Preview Sample Data" to explore the UI.`,
+      `Cannot reach server at ${getDefaultBaseUrl()}. Click "Try Demo Data" or check your connection settings.`,
       "warn"
     );
-  } else if (!state.user) {
-    setBanner("Backend connected. Sign in with an Admin or Staff account to view live records.", "info");
+  } else {
+    setBanner("");
   }
   renderAll();
 }
@@ -1165,6 +1486,22 @@ function wireEvents() {
     state.user = null;
     bootstrap();
   });
+
+  el("demo-admin-btn").addEventListener("click", () => {
+    if (state.apiReachable) {
+      performDemoLogin("owner@rentledger.bd", "Admin@123");
+    } else {
+      enablePreviewMode();
+    }
+  });
+  el("demo-staff-btn").addEventListener("click", () => {
+    if (state.apiReachable) {
+      performDemoLogin("staff@rentledger.bd", "Staff@123");
+    } else {
+      enablePreviewMode();
+    }
+  });
+  el("onboarding-login-btn").addEventListener("click", () => openAuthModal("login"));
 
   el("modal-close-btn").addEventListener("click", closeModal);
   el("modal-backdrop").addEventListener("click", (e) => {
@@ -1196,7 +1533,7 @@ function wireEvents() {
   });
 
   el("add-equipment-btn").addEventListener("click", () => openEquipmentModal());
-  el("add-customer-btn").addEventListener("click", openCustomerModal);
+  el("add-customer-btn").addEventListener("click", () => openCustomerModal());
   el("add-booking-btn").addEventListener("click", openBookingModal);
   el("refresh-knowledge-btn").addEventListener("click", refreshKnowledge);
 
