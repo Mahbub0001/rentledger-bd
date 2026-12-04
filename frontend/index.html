@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RentLedger BD — Equipment Rental & Deposit Management</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 6h16M4 12h10M4 18h16" />
+              <circle cx="18" cy="12" r="2.5" />
+            </svg>
+          </span>
+          <span>RentLedger BD</span>
+        </div>
+
+        <nav class="nav-tabs" role="tablist" aria-label="Primary sections">
+          <button type="button" class="nav-tab" role="tab" data-tab="inventory" aria-selected="true">
+            Inventory & Availability
+          </button>
+          <button type="button" class="nav-tab" role="tab" data-tab="bookings" aria-selected="false">
+            Bookings & Settlement
+          </button>
+          <button type="button" class="nav-tab" role="tab" data-tab="customers" aria-selected="false">
+            Customers
+          </button>
+          <button type="button" class="nav-tab" role="tab" data-tab="knowledge" aria-selected="false">
+            Policy RAG & MCP
+          </button>
+        </nav>
+
+        <div class="topbar-controls">
+          <button type="button" id="api-config-btn" class="btn-secondary btn-sm" title="Configure API URL">
+            <span id="connection-dot" class="badge badge-neutral">API: Checking</span>
+          </button>
+          <button type="button" id="preview-toggle-btn" class="btn-secondary btn-sm">
+            Preview Sample Data
+          </button>
+          <div id="auth-controls"></div>
+        </div>
+      </div>
+    </header>
+
+    <div id="preview-banner" class="preview-banner" hidden>
+      <div class="preview-banner-inner">
+        <span>
+          Preview Mode active — showing realistic sample data locally (not connected to FastAPI).
+        </span>
+        <button type="button" id="exit-preview-btn" class="btn-secondary btn-sm">
+          Switch to Live API
+        </button>
+      </div>
+    </div>
+
+    <main class="workspace">
+      <section aria-live="polite">
+        <div id="global-status-banner" class="alert alert-warn" hidden></div>
+
+        <div class="kpi-strip" id="kpi-strip">
+          <div class="kpi-card">
+            <div class="kpi-label">Equipment SKUs</div>
+            <div class="kpi-value mono-num" id="kpi-equipment">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Active Rentals</div>
+            <div class="kpi-value mono-num" id="kpi-active">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Overdue Returns</div>
+            <div class="kpi-value mono-num" id="kpi-overdue">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Held Deposits (BDT)</div>
+            <div class="kpi-value mono-num" id="kpi-deposits">0</div>
+          </div>
+        </div>
+
+        <div id="tab-inventory" class="panel">
+          <div class="panel-header">
+            <div>
+              <h1 class="panel-title">Equipment Catalog & Date Availability</h1>
+              <p class="panel-subtitle">
+                Check exact remaining stock across any booking date range before confirming an event order.
+              </p>
+            </div>
+            <button type="button" id="add-equipment-btn" class="btn-primary">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              Add equipment
+            </button>
+          </div>
+          <div class="panel-body">
+            <form id="equipment-filter-form" class="filter-bar">
+              <div class="field field-grow">
+                <label for="eq-search">Search item or SKU</label>
+                <input id="eq-search" class="input" type="search" placeholder="e.g. Chair, JBL, Table" />
+              </div>
+              <div class="field">
+                <label for="eq-category">Category</label>
+                <select id="eq-category" class="select">
+                  <option value="">All categories</option>
+                  <option value="Seating">Seating</option>
+                  <option value="Tables">Tables</option>
+                  <option value="Sound">Sound</option>
+                  <option value="Lighting">Lighting</option>
+                  <option value="Camera">Camera</option>
+                  <option value="Power">Power</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="eq-start">From date</label>
+                <input id="eq-start" class="input" type="date" />
+              </div>
+              <div class="field">
+                <label for="eq-end">To date</label>
+                <input id="eq-end" class="input" type="date" />
+              </div>
+              <button type="submit" class="btn-primary">Check stock</button>
+              <button type="button" id="eq-reset-btn" class="btn-secondary">Reset</button>
+            </form>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Equipment</th>
+                    <th>Category</th>
+                    <th>Total</th>
+                    <th>Available</th>
+                    <th>Daily Rate</th>
+                    <th>Deposit/Unit</th>
+                    <th>Late Fee/Day</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="equipment-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="tab-bookings" class="panel" hidden>
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Bookings & Deposit Settlement</h2>
+              <p class="panel-subtitle">
+                Prevent date conflicts automatically and settle late fees, damages, and deposit refunds at return.
+              </p>
+            </div>
+            <button type="button" id="add-booking-btn" class="btn-primary">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              New booking
+            </button>
+          </div>
+          <div class="panel-body">
+            <form id="booking-filter-form" class="filter-bar">
+              <div class="field field-grow">
+                <label for="bk-search">Search booking code or customer</label>
+                <input id="bk-search" class="input" type="search" placeholder="e.g. BK-2026 or Nusrat" />
+              </div>
+              <div class="field">
+                <label for="bk-status">Status</label>
+                <select id="bk-status" class="select">
+                  <option value="">All statuses</option>
+                  <option value="confirmed">Confirmed</option>
+                  <option value="checked_out">Checked out</option>
+                  <option value="returned">Returned</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
+              <button type="submit" class="btn-secondary">Filter</button>
+            </form>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Booking</th>
+                    <th>Customer</th>
+                    <th>Rental Window</th>
+                    <th>Items</th>
+                    <th>Deposit Paid</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="bookings-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="tab-customers" class="panel" hidden>
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Walk-in & Corporate Customers</h2>
+              <p class="panel-subtitle">
+                Keep phone and event-organizer contact records ready for fast counter bookings.
+              </p>
+            </div>
+            <button type="button" id="add-customer-btn" class="btn-primary">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              Add customer
+            </button>
+          </div>
+          <div class="panel-body">
+            <form id="customer-filter-form" class="filter-bar">
+              <div class="field field-grow">
+                <label for="cust-search">Search name, phone, or organization</label>
+                <input id="cust-search" class="input" type="search" placeholder="e.g. 01711 or Dhaka Wedding" />
+              </div>
+              <button type="submit" class="btn-secondary">Search</button>
+            </form>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Phone</th>
+                    <th>Organization</th>
+                    <th>Address</th>
+                    <th>NID / Ref</th>
+                  </tr>
+                </thead>
+                <tbody id="customers-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="tab-knowledge" class="panel" hidden>
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Policy Knowledge Chunks (RAG) & MCP Inspector</h2>
+              <p class="panel-subtitle">
+                Inspect stored pgvector rental policy chunks and test the live /mcp JSON-RPC endpoint.
+              </p>
+            </div>
+            <button type="button" id="refresh-knowledge-btn" class="btn-secondary btn-sm">Refresh chunks</button>
+          </div>
+          <div class="panel-body">
+            <h3 class="panel-title" style="font-size: 15px; margin-bottom: 10px;">Ingested Policy Chunks</h3>
+            <div id="knowledge-list" class="grid-2" style="margin-bottom: 20px;"></div>
+
+            <h3 class="panel-title" style="font-size: 15px; margin-bottom: 8px;">MCP Endpoint Probe (/mcp)</h3>
+            <div class="filter-bar">
+              <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="tools/list">
+                List MCP Tools
+              </button>
+              <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="resources/list">
+                List MCP Resources
+              </button>
+              <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="prompts/list">
+                List MCP Prompts
+              </button>
+            </div>
+            <pre id="mcp-output" class="ledger-box mono-num" style="overflow-x: auto; font-size: 12px; margin: 0;">Click a probe button to query POST /mcp (or switch to Preview Mode for sample schema).</pre>
+          </div>
+        </div>
+      </section>
+
+      <aside class="panel chat-drawer" aria-label="AI Rental Assistant">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">AI Rental Assistant</h2>
+            <p class="panel-subtitle">Tools for live DB math + RAG for shop policies</p>
+          </div>
+          <button type="button" id="clear-chat-btn" class="btn-ghost btn-sm">Clear</button>
+        </div>
+
+        <div id="chat-messages" class="chat-messages"></div>
+
+        <div class="chat-prompts" aria-label="Sample prompts">
+          <button type="button" class="chip-btn chat-suggestion" data-prompt="আগামী শুক্রবার ৫০টি চেয়ার ও ১০টি টেবিল available আছে?">
+            50 chairs Friday free?
+          </button>
+          <button type="button" class="chip-btn chat-suggestion" data-prompt="BK-2026-001 booking-এর settlement কত হবে?">
+            BK-2026-001 settlement?
+          </button>
+          <button type="button" class="chip-btn chat-suggestion" data-prompt="Speaker cone burn hole বা ৪ ঘণ্টা late হলে policy অনুযায়ী কত কাটা হয়?">
+            Damage & late policy?
+          </button>
+          <button type="button" class="chip-btn chat-suggestion" data-prompt="Do you rent heavy construction cranes?">
+            Test out-of-scope RAG
+          </button>
+        </div>
+
+        <form id="chat-form" class="chat-form">
+          <label for="chat-input" class="sr-only">Ask the rental assistant</label>
+          <input
+            id="chat-input"
+            class="input"
+            type="text"
+            placeholder="Ask stock, settlement, or policy..."
+            autocomplete="off"
+          />
+          <button type="submit" id="chat-send-btn" class="btn-primary">Send</button>
+        </form>
+      </aside>
+    </main>
+
+    <div id="modal-backdrop" class="modal-backdrop" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-header">
+          <h2 id="modal-title" class="panel-title">Dialog</h2>
+          <button type="button" id="modal-close-btn" class="btn-ghost icon-btn" aria-label="Close dialog">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <div id="modal-body" class="modal-body"></div>
+      </div>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
