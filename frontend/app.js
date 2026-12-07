@@ -859,7 +859,7 @@ function switchTab(tabName) {
   document.querySelectorAll(".nav-tab").forEach((btn) => {
     btn.setAttribute("aria-selected", btn.dataset.tab === tabName ? "true" : "false");
   });
-  for (const name of ["dashboard", "inventory", "bookings", "customers", "knowledge"]) {
+  for (const name of ["dashboard", "inventory", "bookings", "customers", "knowledge", "docs"]) {
     el(`tab-${name}`).hidden = name !== tabName;
   }
 }
@@ -1869,14 +1869,23 @@ async function handleChatSubmit(text) {
   }
 }
 
-async function handleMcpProbe(method) {
+async function handleMcpProbe(method, rawParams = "") {
   const out = el("mcp-output");
+  let parsedParams = {};
+  if (rawParams) {
+    try {
+      parsedParams = JSON.parse(rawParams);
+    } catch {
+      parsedParams = {};
+    }
+  }
   if (state.previewMode) {
     const sample = {
       "tools/list": {
         tools: [
           { name: "check_equipment_availability", description: "Check remaining stock across dates" },
           { name: "calculate_booking_settlement", description: "Compute rental + late + damage - deposit" },
+          { name: "search_rental_policies", description: "Semantic search over shop policies" },
         ],
       },
       "resources/list": {
@@ -1885,13 +1894,16 @@ async function handleMcpProbe(method) {
       "prompts/list": {
         prompts: [{ name: "settlement_dispute_helper", description: "Draft itemized return breakdown" }],
       },
+      "tools/call": {
+        content: [{ type: "text", text: '{"booking_code":"BK-2026-001","net_payable_bdt":28100}' }],
+      },
     };
     out.textContent = JSON.stringify(sample[method] || {}, null, 2);
     return;
   }
   out.textContent = `Querying POST /mcp (${method})...`;
   try {
-    const res = await api.probeMcp(method);
+    const res = await api.probeMcp(method, parsedParams);
     out.textContent = JSON.stringify(res, null, 2);
   } catch (err) {
     out.textContent = `Error (${err.status}): ${err.message}`;
@@ -2102,7 +2114,27 @@ function wireEvents() {
   el("refresh-knowledge-btn").addEventListener("click", refreshKnowledge);
 
   document.querySelectorAll(".mcp-probe-btn").forEach((btn) => {
-    btn.addEventListener("click", () => handleMcpProbe(btn.dataset.method));
+    btn.addEventListener("click", () => handleMcpProbe(btn.dataset.method, btn.dataset.params || ""));
+  });
+
+  document.querySelectorAll(".copy-snippet-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(btn.dataset.copy || "");
+        showToast("Copied to clipboard.", "ok");
+      } catch {
+        showToast("Could not access clipboard.", "danger");
+      }
+    });
+  });
+
+  el("copy-mcp-out-btn").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(el("mcp-output").textContent || "");
+      showToast("MCP output copied.", "ok");
+    } catch {
+      showToast("Could not access clipboard.", "danger");
+    }
   });
 
   el("chat-form").addEventListener("submit", (e) => {

@@ -190,10 +190,10 @@ export const api = {
     return request("/api/v1/knowledge/chunks");
   },
 
-  probeMcp(method) {
+  probeMcp(method, params = {}) {
     return request("/mcp", {
       method: "POST",
-      body: { jsonrpc: "2.0", id: Date.now(), method, params: {} },
+      body: { jsonrpc: "2.0", id: Date.now(), method, params },
     });
   },
 };

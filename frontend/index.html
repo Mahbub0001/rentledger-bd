@@ -39,7 +39,10 @@
             Customers
           </button>
           <button type="button" class="nav-tab" role="tab" data-tab="knowledge" aria-selected="false">
-            Policies &amp; AI
+            Shop Policies
+          </button>
+          <button type="button" class="nav-tab" role="tab" data-tab="docs" aria-selected="false">
+            Docs
           </button>
         </nav>
 
@@ -505,25 +508,115 @@
               <input id="policy-search" class="input" type="search" placeholder="e.g. speaker, rain, 11:00 AM, chair..." />
             </div>
 
-            <div id="knowledge-list" class="grid-2" style="margin-bottom: 18px;"></div>
+            <div id="knowledge-list" class="grid-2"></div>
+          </div>
+        </div>
 
-            <details class="dev-inspector">
-              <summary>Developer Integrations (MCP JSON-RPC Probe)</summary>
-              <div class="dev-inspector-body">
-                <div class="filter-bar" style="margin-bottom: 10px;">
-                  <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="tools/list">
-                    List MCP Tools
-                  </button>
-                  <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="resources/list">
-                    List MCP Resources
-                  </button>
-                  <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="prompts/list">
-                    List MCP Prompts
-                  </button>
+        <div id="tab-docs" class="panel tab-panel" hidden>
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">API &amp; MCP Documentation</h2>
+              <p class="panel-subtitle">
+                REST endpoints, MCP server transports (HTTP &amp; stdio), and live JSON-RPC inspector.
+              </p>
+            </div>
+            <a href="/docs" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="text-decoration:none;">
+              Open Swagger UI (/docs)
+            </a>
+          </div>
+          <div class="panel-body">
+            <div class="docs-grid" style="margin-bottom: 18px;">
+              <div class="docs-card">
+                <div class="docs-card-label">REST API Base</div>
+                <div class="docs-code-row">
+                  <code class="mono-num">/api/v1</code>
+                  <button type="button" class="btn-ghost btn-sm copy-snippet-btn" data-copy="/api/v1">Copy</button>
                 </div>
-                <pre id="mcp-output" class="ledger-box mono-num" style="overflow-x: auto; font-size: 12px; margin: 0;">Select an MCP method to query POST /mcp.</pre>
+                <p class="docs-card-note">Bearer JWT auth with Argon2 hashing and DB-backed admin/staff roles.</p>
               </div>
-            </details>
+              <div class="docs-card">
+                <div class="docs-card-label">MCP HTTP Endpoint</div>
+                <div class="docs-code-row">
+                  <code class="mono-num">POST /mcp</code>
+                  <button type="button" class="btn-ghost btn-sm copy-snippet-btn" data-copy="/mcp">Copy</button>
+                </div>
+                <p class="docs-card-note">Stateless JSON-RPC 2.0 endpoint exposing 3 DB tools, 1 resource, and 1 prompt.</p>
+              </div>
+              <div class="docs-card">
+                <div class="docs-card-label">MCP stdio Command</div>
+                <div class="docs-code-row">
+                  <code class="mono-num">uv run python -m app.mcp.stdio</code>
+                  <button type="button" class="btn-ghost btn-sm copy-snippet-btn" data-copy="uv run python -m app.mcp.stdio">Copy</button>
+                </div>
+                <p class="docs-card-note">Connect Claude Desktop, Cursor, or any local MCP client over stdin/stdout.</p>
+              </div>
+            </div>
+
+            <h3 class="docs-section-title">Core Endpoints</h3>
+            <div class="table-wrap" style="margin-bottom: 20px;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Group</th>
+                    <th>Endpoint</th>
+                    <th>Access</th>
+                    <th>Purpose</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Auth</strong></td>
+                    <td class="mono-num">POST /api/v1/auth/login, /register, GET /me</td>
+                    <td><span class="badge badge-neutral">Public / Bearer</span></td>
+                    <td>JWT login, registration, and DB-backed role check</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Inventory</strong></td>
+                    <td class="mono-num">GET / POST / PATCH / DELETE /api/v1/equipment</td>
+                    <td><span class="badge badge-teal">Admin Writes</span></td>
+                    <td>Catalog CRUD and date-range availability calculation</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Bookings</strong></td>
+                    <td class="mono-num">POST /api/v1/bookings, POST /{id}/settle</td>
+                    <td><span class="badge badge-teal">Admin Writes</span></td>
+                    <td>Date-overlap 409 conflict guard and BDT deposit settlement</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Customers</strong></td>
+                    <td class="mono-num">GET / POST / PATCH / DELETE /api/v1/customers</td>
+                    <td><span class="badge badge-teal">Admin Writes</span></td>
+                    <td>Walk-in and corporate event organizer records</td>
+                  </tr>
+                  <tr>
+                    <td><strong>AI &amp; RAG</strong></td>
+                    <td class="mono-num">POST /api/v1/chat, GET /api/v1/knowledge/chunks</td>
+                    <td><span class="badge badge-neutral">Bearer</span></td>
+                    <td>Multi-turn Groq/Gemini tool calling and pgvector policy search</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <h3 class="docs-section-title" style="margin:0;">Live MCP Inspector (<code class="mono-num">POST /mcp</code>)</h3>
+              <button type="button" id="copy-mcp-out-btn" class="btn-ghost btn-sm">Copy Output</button>
+            </div>
+            <div class="filter-bar" style="margin-bottom: 10px;">
+              <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="tools/list">
+                List Tools
+              </button>
+              <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="resources/list">
+                List Resources
+              </button>
+              <button type="button" class="btn-secondary btn-sm mcp-probe-btn" data-method="prompts/list">
+                List Prompts
+              </button>
+              <button type="button" class="btn-primary btn-sm mcp-probe-btn" data-method="tools/call" data-params='{"name":"calculate_booking_settlement","arguments":{"booking_code":"BK-2026-001"}}'>
+                Test Settlement Tool
+              </button>
+            </div>
+            <pre id="mcp-output" class="ledger-box mono-num" style="overflow-x: auto; font-size: 12px; margin: 0;">Select an MCP action above to inspect live JSON-RPC responses from /mcp.</pre>
           </div>
         </div>
       </section>
