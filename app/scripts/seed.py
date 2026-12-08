@@ -25,7 +25,8 @@ async def seed_database(session: AsyncSession) -> None:
     ]
     for full_name, email, password, role in users_spec:
         res = await session.execute(select(User).where(User.email == email))
-        if res.scalar_one_or_none() is None:
+        existing_user = res.scalar_one_or_none()
+        if existing_user is None:
             session.add(
                 User(
                     full_name=full_name,
@@ -34,6 +35,8 @@ async def seed_database(session: AsyncSession) -> None:
                     role=role,
                 )
             )
+        elif existing_user.full_name != full_name:
+            existing_user.full_name = full_name
     await session.flush()
 
     equipment_spec = [
