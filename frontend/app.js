@@ -245,7 +245,6 @@ function updateAiDrawerUi() {
 function updateConnectionUi() {
   const dot = el("connection-dot");
   const apiBtn = el("api-config-btn");
-  const previewBtn = el("preview-toggle-btn");
   const previewBanner = el("preview-banner");
   const landing = el("landing-view");
   const workspace = el("app-workspace");
@@ -261,22 +260,17 @@ function updateConnectionUi() {
     dot.className = "badge badge-warn";
     dot.textContent = "Demo Mode";
     apiBtn.hidden = false;
-    previewBtn.hidden = true;
     previewBanner.hidden = false;
     setBanner("");
   } else if (state.apiReachable) {
     dot.className = "badge badge-ok";
     dot.textContent = "Connected";
     apiBtn.hidden = Boolean(state.user);
-    previewBtn.hidden = Boolean(state.user);
-    previewBtn.textContent = "Explore Demo";
     previewBanner.hidden = true;
   } else {
     dot.className = "badge badge-danger";
     dot.textContent = "Offline";
     apiBtn.hidden = false;
-    previewBtn.hidden = false;
-    previewBtn.textContent = "Explore Demo";
     previewBanner.hidden = true;
   }
 }
@@ -2017,15 +2011,6 @@ function wireEvents() {
   });
 
   el("api-config-btn").addEventListener("click", openApiConfigModal);
-  el("preview-toggle-btn").addEventListener("click", () => {
-    if (state.previewMode) {
-      state.previewMode = false;
-      state.user = null;
-      bootstrap();
-    } else {
-      enablePreviewMode();
-    }
-  });
   el("exit-preview-btn").addEventListener("click", () => {
     state.previewMode = false;
     state.user = null;
