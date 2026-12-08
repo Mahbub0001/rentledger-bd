@@ -2044,7 +2044,7 @@ function wireEvents() {
 
   el("hero-demo-admin-btn").addEventListener("click", () => {
     if (state.apiReachable) {
-      performDemoLogin("owner@rentledger.bd", "Admin@123");
+      performDemoLogin("mahbub@gmail.com", "mahbub123");
     } else {
       enablePreviewMode();
     }

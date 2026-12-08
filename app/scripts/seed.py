@@ -20,7 +20,7 @@ def _next_friday(today: date) -> date:
 
 async def seed_database(session: AsyncSession) -> None:
     users_spec = [
-        ("Mahbub Ul Alam Bhuiyan", "owner@rentledger.bd", "Admin@123", "admin"),
+        ("Mahbub Ul Alam Bhuiyan", "mahbub@gmail.com", "mahbub123", "admin"),
         ("Sadia Rahman", "staff@rentledger.bd", "Staff@123", "staff"),
     ]
     for full_name, email, password, role in users_spec:

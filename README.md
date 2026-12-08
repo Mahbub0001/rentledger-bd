@@ -14,7 +14,7 @@
 | **Live Web App** | https://rentledger-bd-api.onrender.com/ |
 
 > **Demo Accounts (seeded automatically):**
-> - **Owner / Admin** (`admin` role — full CRUD + settlements + ingest): `owner@rentledger.bd` / `Admin@123`
+> - **Owner / Admin** (`admin` role — full CRUD + settlements + ingest): `mahbub@gmail.com` / `mahbub123`
 > - **Counter Staff** (`staff` role — read access + AI chat; writes return `403`): `staff@rentledger.bd` / `Staff@123`
 
 ---
@@ -298,8 +298,8 @@ curl -X POST http://localhost:8000/api/v1/auth/register \
 curl -X POST http://localhost:8000/api/v1/auth/login \
   -H "Content-Type: application/json" \
   -d '{
-    "email": "owner@rentledger.bd",
-    "password": "Admin@123"
+    "email": "mahbub@gmail.com",
+    "password": "mahbub123"
   }'
 
 # Verify token & DB-backed role
