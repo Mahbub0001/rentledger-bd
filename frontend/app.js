@@ -13,6 +13,8 @@ const state = {
   user: null,
   activeTab: "dashboard",
   aiOpen: true,
+  allEquipment: [],
+  allBookings: [],
   equipment: [],
   customers: [],
   bookings: [],
@@ -304,16 +306,18 @@ function renderAuthControls() {
 }
 
 function renderKpis() {
-  const totalUnits = state.equipment.reduce((sum, e) => sum + Number(e.total_quantity || 0), 0);
-  const active = state.bookings.filter(
+  const eqSource = state.allEquipment.length ? state.allEquipment : state.equipment;
+  const bkSource = state.allBookings.length ? state.allBookings : state.bookings;
+  const totalUnits = eqSource.reduce((sum, e) => sum + Number(e.total_quantity || 0), 0);
+  const active = bkSource.filter(
     (b) => b.status === "confirmed" || b.status === "checked_out"
   );
   const today = todayIso();
-  const overdue = state.bookings.filter(
+  const overdue = bkSource.filter(
     (b) => b.status === "checked_out" && b.end_date < today
   );
   const deposits = active.reduce((sum, b) => sum + Number(b.deposit_paid_bdt || 0), 0);
-  const settledRevenue = state.bookings
+  const settledRevenue = bkSource
     .filter((b) => b.status === "returned" && b.settlement)
     .reduce(
       (sum, b) =>
@@ -324,7 +328,7 @@ function renderKpis() {
       0
     );
 
-  el("kpi-equipment").textContent = String(state.equipment.length);
+  el("kpi-equipment").textContent = String(eqSource.length);
   el("kpi-equipment-units").textContent = `${totalUnits.toLocaleString("en-US")} total units`;
   el("kpi-active").textContent = String(active.length);
   el("kpi-overdue").textContent = String(overdue.length);
@@ -356,21 +360,25 @@ function setBookingStatusFilter(statusVal) {
 
 function renderUtilizationChart() {
   const host = el("chart-utilization");
-  if (!state.equipment.length) {
+  const eqSource = state.allEquipment.length ? state.allEquipment : state.equipment;
+  const bkSource = state.allBookings.length ? state.allBookings : state.bookings;
+  if (!eqSource.length) {
     host.innerHTML = `<div class="empty-state">Add equipment SKUs to visualize stock utilization.</div>`;
     return;
   }
 
+  const bookedByEq = new Map();
+  for (const bk of bkSource) {
+    if (bk.status !== "confirmed" && bk.status !== "checked_out") continue;
+    for (const item of bk.items || []) {
+      bookedByEq.set(item.equipment_id, (bookedByEq.get(item.equipment_id) || 0) + Number(item.quantity || 0));
+    }
+  }
+
   const byCat = new Map();
-  for (const eq of state.equipment) {
-    const avail =
-      eq.available_quantity !== undefined
-        ? Number(eq.available_quantity)
-        : state.previewMode
-        ? computeAvailableQty(state.previewData, eq, todayIso(), todayIso())
-        : Number(eq.total_quantity);
+  for (const eq of eqSource) {
     const total = Number(eq.total_quantity || 0);
-    const committed = Math.max(0, total - avail);
+    const committed = Math.min(total, bookedByEq.get(eq.id) || 0);
     const prev = byCat.get(eq.category) || { category: eq.category, total: 0, committed: 0 };
     prev.total += total;
     prev.committed += committed;
@@ -393,7 +401,7 @@ function renderUtilizationChart() {
             <button type="button" class="bar-row-btn dash-cat-jump" data-cat="${escapeHtml(r.category)}">
               <div class="bar-row-top">
                 <span class="bar-row-label">${escapeHtml(r.category)}</span>
-                <span class="bar-row-meta mono-num">${r.committed}/${r.total} out (${pct}%)</span>
+                <span class="bar-row-meta mono-num">${r.committed}/${r.total} booked (${pct}%)</span>
               </div>
               <div class="bar-track" aria-hidden="true">
                 <div class="bar-fill" style="width:${pct}%;background:${fillColor};"></div>
@@ -416,7 +424,8 @@ function renderUtilizationChart() {
 
 function renderStatusChart() {
   const host = el("chart-status");
-  if (!state.bookings.length) {
+  const bkSource = state.allBookings.length ? state.allBookings : state.bookings;
+  if (!bkSource.length) {
     host.innerHTML = `<div class="empty-state">Create bookings to see status breakdown.</div>`;
     return;
   }
@@ -429,7 +438,7 @@ function renderStatusChart() {
     returned: 0,
     cancelled: 0,
   };
-  for (const b of state.bookings) {
+  for (const b of bkSource) {
     if (b.status === "checked_out" && b.end_date < today) {
       counts.overdue += 1;
     } else if (counts[b.status] !== undefined) {
@@ -445,7 +454,7 @@ function renderStatusChart() {
     { key: "cancelled", filterStatus: "cancelled", label: "Cancelled", count: counts.cancelled, color: "#94a3b8" },
   ].filter((s) => s.count > 0);
 
-  const total = state.bookings.length;
+  const total = bkSource.length;
   const r = 48;
   const c = 2 * Math.PI * r;
   let offset = 0;
@@ -496,12 +505,13 @@ function renderStatusChart() {
 
 function renderFinancialChart() {
   const host = el("chart-financials");
+  const bkSource = state.allBookings.length ? state.allBookings : state.bookings;
   let heldDeposits = 0;
   let rentalEarned = 0;
   let lateCollected = 0;
   let damageRecovered = 0;
 
-  for (const b of state.bookings) {
+  for (const b of bkSource) {
     if (b.status === "confirmed" || b.status === "checked_out") {
       heldDeposits += Number(b.deposit_paid_bdt || 0);
     }
@@ -545,8 +555,9 @@ function renderFinancialChart() {
 
 function renderActionQueue() {
   const list = el("action-queue-list");
+  const bkSource = state.allBookings.length ? state.allBookings : state.bookings;
   const today = todayIso();
-  const items = state.bookings
+  const items = bkSource
     .filter((b) => b.status === "checked_out" || b.status === "confirmed")
     .sort((a, b) => {
       const aOverdue = a.status === "checked_out" && a.end_date < today ? 0 : 1;
@@ -855,6 +866,16 @@ function switchTab(tabName) {
   });
   for (const name of ["dashboard", "inventory", "bookings", "customers", "knowledge", "docs"]) {
     el(`tab-${name}`).hidden = name !== tabName;
+  }
+  if (tabName === "dashboard" && !state.previewMode && state.user) {
+    Promise.all([api.listEquipment({}), api.listBookings({})])
+      .then(([eqList, bkList]) => {
+        state.allEquipment = eqList;
+        state.allBookings = bkList;
+        renderKpis();
+        renderDashboard();
+      })
+      .catch(() => {});
   }
 }
 
@@ -1749,12 +1770,14 @@ function syncFromPreview() {
 
 async function refreshEquipment() {
   if (state.previewMode) return syncFromPreview();
-  state.equipment = await api.listEquipment({
-    search: el("eq-search").value,
-    category: el("eq-category").value,
-    start_date: el("eq-start").value,
-    end_date: el("eq-end").value,
-  });
+  const search = el("eq-search").value.trim();
+  const category = el("eq-category").value;
+  const start_date = el("eq-start").value;
+  const end_date = el("eq-end").value;
+  state.equipment = await api.listEquipment({ search, category, start_date, end_date });
+  if (!search && !category && !start_date && !end_date) {
+    state.allEquipment = state.equipment;
+  }
   renderKpis();
   renderEquipmentTable();
 }
@@ -1767,10 +1790,12 @@ async function refreshCustomers() {
 
 async function refreshBookings() {
   if (state.previewMode) return syncFromPreview();
-  state.bookings = await api.listBookings({
-    search: el("bk-search").value,
-    status: el("bk-status").value,
-  });
+  const search = el("bk-search").value.trim();
+  const status = el("bk-status").value;
+  state.bookings = await api.listBookings({ search, status });
+  if (!search && !status) {
+    state.allBookings = state.bookings;
+  }
   renderKpis();
   renderBookingsTable();
 }

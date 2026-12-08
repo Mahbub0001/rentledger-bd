@@ -202,7 +202,7 @@ export function createPreviewState() {
   ];
 
   return {
-    user: { id: 1, full_name: "Karim Uddin (Preview Admin)", email: "owner@rentledger.bd", role: "admin" },
+    user: { id: 1, full_name: "Mahbub Ul Alam Bhuiyan", email: "owner@rentledger.bd", role: "admin" },
     equipment,
     customers,
     bookings,
