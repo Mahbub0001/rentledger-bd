@@ -344,6 +344,39 @@ function renderDashboard() {
   renderActionQueue();
 }
 
+const DEFAULT_CATEGORIES = ["Seating", "Tables", "Sound", "Lighting", "Camera", "Power"];
+
+function getAllCategories() {
+  const seen = new Set(DEFAULT_CATEGORIES);
+  const src = state.allEquipment.length ? state.allEquipment : state.equipment;
+  for (const eq of src) {
+    if (eq.category && String(eq.category).trim()) {
+      seen.add(String(eq.category).trim());
+    }
+  }
+  return Array.from(seen);
+}
+
+function renderEquipmentCategoryPills() {
+  const host = el("eq-cat-pills");
+  if (!host) return;
+  const active = el("eq-category")?.value || "";
+  const cats = getAllCategories();
+  host.innerHTML = [
+    `<button type="button" class="pill-btn eq-cat-pill" data-cat="" aria-pressed="${active === "" ? "true" : "false"}">All</button>`,
+    ...cats.map(
+      (c) =>
+        `<button type="button" class="pill-btn eq-cat-pill" data-cat="${escapeHtml(c)}" aria-pressed="${active === c ? "true" : "false"}">${escapeHtml(c)}</button>`
+    ),
+  ].join("");
+  host.querySelectorAll(".eq-cat-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      setEquipmentCategoryFilter(pill.dataset.cat);
+      refreshEquipment().catch((err) => setBanner(err.message, "danger"));
+    });
+  });
+}
+
 function setEquipmentCategoryFilter(category) {
   el("eq-category").value = category;
   document.querySelectorAll(".eq-cat-pill").forEach((pill) => {
@@ -1075,6 +1108,7 @@ function openApiConfigModal() {
 
 function openEquipmentModal(existing = null) {
   const isEdit = Boolean(existing);
+  const categories = getAllCategories();
   openModal(
     isEdit ? `Edit ${existing.name}` : "Add Equipment",
     `
@@ -1093,13 +1127,16 @@ function openEquipmentModal(existing = null) {
           <div class="field">
             <label for="eq-f-cat">Category</label>
             <select id="eq-f-cat" name="category" class="select">
-              ${["Seating", "Tables", "Sound", "Lighting", "Camera", "Power"]
+              ${categories
                 .map(
                   (c) =>
-                    `<option value="${c}" ${existing?.category === c ? "selected" : ""}>${c}</option>`
+                    `<option value="${escapeHtml(c)}" ${existing?.category === c ? "selected" : ""}>${escapeHtml(c)}</option>`
                 )
                 .join("")}
+              <option value="__custom__">+ Add new category...</option>
             </select>
+            <input id="eq-f-cat-custom" name="custom_category" class="input" placeholder="Enter new category (e.g. Stage, Tent)" hidden style="margin-top:6px;" />
+            <div class="field-error" data-field-error="custom_category"></div>
           </div>
           <div class="field">
             <label for="eq-f-qty">Total quantity</label>
@@ -1135,14 +1172,31 @@ function openEquipmentModal(existing = null) {
   );
 
   const form = el("equipment-form");
+  const catSelect = el("eq-f-cat");
+  const catCustom = el("eq-f-cat-custom");
+  catSelect.addEventListener("change", () => {
+    const isCustom = catSelect.value === "__custom__";
+    catCustom.hidden = !isCustom;
+    catCustom.required = isCustom;
+    if (isCustom) catCustom.focus();
+  });
+
   attachBlurValidation(form);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(form);
+    let selectedCategory = String(fd.get("category") || "").trim();
+    if (selectedCategory === "__custom__") {
+      selectedCategory = String(fd.get("custom_category") || "").trim();
+      if (!selectedCategory) {
+        showModalError(form, "Please enter a category name.", { custom_category: "Category name is required." });
+        return;
+      }
+    }
     const payload = {
       name: String(fd.get("name")).trim(),
       sku: String(fd.get("sku")).trim(),
-      category: String(fd.get("category")),
+      category: selectedCategory,
       total_quantity: Number(fd.get("total_quantity")),
       daily_rate_bdt: Number(fd.get("daily_rate_bdt")),
       deposit_per_unit_bdt: Number(fd.get("deposit_per_unit_bdt")),
@@ -1794,6 +1848,7 @@ async function refreshEquipment() {
     state.allEquipment = state.equipment;
   }
   renderKpis();
+  renderEquipmentCategoryPills();
   renderEquipmentTable();
 }
 
@@ -1845,6 +1900,7 @@ function renderAll() {
   renderAuthControls();
   renderKpis();
   renderDashboard();
+  renderEquipmentCategoryPills();
   renderEquipmentTable();
   renderBookingsTable();
   renderCustomersTable();
