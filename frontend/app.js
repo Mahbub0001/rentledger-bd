@@ -640,8 +640,11 @@ function renderActionQueue() {
 
 function renderEquipmentTable() {
   const tbody = el("equipment-tbody");
+  const badge = el("eq-count-badge");
+  if (badge) badge.textContent = `${state.equipment.length}`;
   if (!state.equipment.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="empty-state">No equipment matches your current filter.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-state">No equipment matches your current filter. <button type="button" id="eq-empty-reset" class="btn-secondary btn-sm" style="margin-left:8px;">Reset filters</button></td></tr>`;
+    el("eq-empty-reset")?.addEventListener("click", () => el("eq-reset-btn")?.click());
     return;
   }
 
@@ -717,8 +720,15 @@ function bookingStatusBadge(booking) {
 
 function renderBookingsTable() {
   const tbody = el("bookings-tbody");
+  const badge = el("bk-count-badge");
+  if (badge) badge.textContent = `${state.bookings.length}`;
   if (!state.bookings.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="empty-state">No bookings match your current filter.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-state">No bookings match your current filter. <button type="button" id="bk-empty-reset" class="btn-secondary btn-sm" style="margin-left:8px;">Show all</button></td></tr>`;
+    el("bk-empty-reset")?.addEventListener("click", () => {
+      el("bk-search").value = "";
+      setBookingStatusFilter("");
+      refreshBookings().catch((err) => setBanner(err.message, "danger"));
+    });
     return;
   }
 
@@ -782,8 +792,14 @@ function renderBookingsTable() {
 
 function renderCustomersTable() {
   const tbody = el("customers-tbody");
+  const badge = el("cust-count-badge");
+  if (badge) badge.textContent = `${state.customers.length}`;
   if (!state.customers.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">No customers match your search.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">No customers match your search. <button type="button" id="cust-empty-reset" class="btn-secondary btn-sm" style="margin-left:8px;">Clear search</button></td></tr>`;
+    el("cust-empty-reset")?.addEventListener("click", () => {
+      el("cust-search").value = "";
+      refreshCustomers().catch((err) => setBanner(err.message, "danger"));
+    });
     return;
   }
 
@@ -930,6 +946,24 @@ function closeModal() {
     lastFocusedBeforeModal.focus();
   }
   lastFocusedBeforeModal = null;
+}
+
+function openConfirmModal(title, message, confirmLabel, onConfirm) {
+  openModal(
+    title,
+    `
+      <p style="margin:0 0 18px;font-size:14.5px;color:var(--ink-muted);">${escapeHtml(message)}</p>
+      <div class="modal-footer" style="padding:14px 0 0;margin-top:8px;">
+        <button type="button" id="confirm-cancel-btn" class="btn-secondary">Cancel</button>
+        <button type="button" id="confirm-ok-btn" class="btn-danger">${escapeHtml(confirmLabel)}</button>
+      </div>
+    `
+  );
+  el("confirm-cancel-btn").addEventListener("click", closeModal);
+  el("confirm-ok-btn").addEventListener("click", async () => {
+    el("confirm-ok-btn").disabled = true;
+    await onConfirm();
+  });
 }
 
 function showModalError(form, message, fieldErrors = {}) {
@@ -1738,54 +1772,81 @@ async function handleDispatchBooking(id) {
   }
 }
 
-async function handleDeleteEquipment(id) {
-  if (!window.confirm("Delete this equipment item?")) return;
-  try {
-    if (state.previewMode) {
-      state.previewData.equipment = state.previewData.equipment.filter((e) => e.id !== id);
-      syncFromPreview();
-    } else {
-      await api.deleteEquipment(id);
-      await refreshEquipment();
-      renderDashboard();
+function handleDeleteEquipment(id) {
+  const eq = state.equipment.find((x) => x.id === id);
+  openConfirmModal(
+    "Delete Equipment",
+    `Remove "${eq?.name || "this item"}" from inventory?`,
+    "Delete equipment",
+    async () => {
+      try {
+        if (state.previewMode) {
+          state.previewData.equipment = state.previewData.equipment.filter((e) => e.id !== id);
+          syncFromPreview();
+        } else {
+          await api.deleteEquipment(id);
+          await refreshEquipment();
+          renderDashboard();
+        }
+        closeModal();
+        showToast("Equipment deleted.");
+      } catch (err) {
+        closeModal();
+        setBanner(err.message, "danger");
+      }
     }
-    showToast("Equipment deleted.");
-  } catch (err) {
-    setBanner(err.message, "danger");
-  }
+  );
 }
 
-async function handleDeleteCustomer(id) {
-  if (!window.confirm("Delete this customer record?")) return;
-  try {
-    if (state.previewMode) {
-      state.previewData.customers = state.previewData.customers.filter((c) => c.id !== id);
-      syncFromPreview();
-    } else {
-      await api.deleteCustomer(id);
-      await refreshCustomers();
+function handleDeleteCustomer(id) {
+  const cust = state.customers.find((c) => c.id === id);
+  openConfirmModal(
+    "Delete Customer",
+    `Remove "${cust?.name || "this customer"}" from records?`,
+    "Delete customer",
+    async () => {
+      try {
+        if (state.previewMode) {
+          state.previewData.customers = state.previewData.customers.filter((c) => c.id !== id);
+          syncFromPreview();
+        } else {
+          await api.deleteCustomer(id);
+          await refreshCustomers();
+        }
+        closeModal();
+        showToast("Customer deleted.");
+      } catch (err) {
+        closeModal();
+        setBanner(err.message, "danger");
+      }
     }
-    showToast("Customer deleted.");
-  } catch (err) {
-    setBanner(err.message, "danger");
-  }
+  );
 }
 
-async function handleDeleteBooking(id) {
-  if (!window.confirm("Delete this booking?")) return;
-  try {
-    if (state.previewMode) {
-      state.previewData.bookings = state.previewData.bookings.filter((b) => b.id !== id);
-      syncFromPreview();
-    } else {
-      await api.deleteBooking(id);
-      await Promise.all([refreshBookings(), refreshEquipment()]);
-      renderDashboard();
+function handleDeleteBooking(id) {
+  const bk = state.bookings.find((b) => b.id === id);
+  openConfirmModal(
+    "Delete Booking",
+    `Delete booking ${bk?.booking_code || `#${id}`}? Reserved stock will be released.`,
+    "Delete booking",
+    async () => {
+      try {
+        if (state.previewMode) {
+          state.previewData.bookings = state.previewData.bookings.filter((b) => b.id !== id);
+          syncFromPreview();
+        } else {
+          await api.deleteBooking(id);
+          await Promise.all([refreshBookings(), refreshEquipment()]);
+          renderDashboard();
+        }
+        closeModal();
+        showToast("Booking deleted.");
+      } catch (err) {
+        closeModal();
+        setBanner(err.message, "danger");
+      }
     }
-    showToast("Booking deleted.");
-  } catch (err) {
-    setBanner(err.message, "danger");
-  }
+  );
 }
 
 function handleLogout() {
@@ -2134,7 +2195,42 @@ function wireEvents() {
     if (e.target === el("modal-backdrop")) closeModal();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !el("modal-backdrop").hidden) closeModal();
+    const backdrop = el("modal-backdrop");
+    if (!backdrop.hidden) {
+      if (e.key === "Escape") {
+        closeModal();
+        return;
+      }
+      if (e.key === "Tab") {
+        const focusables = Array.from(
+          backdrop.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')
+        ).filter((node) => !node.hidden && node.offsetParent !== null);
+        if (focusables.length) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    }
+  });
+
+  document.querySelectorAll('[role="tablist"]').forEach((tablist) => {
+    tablist.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+      const idx = tabs.indexOf(document.activeElement);
+      if (idx === -1) return;
+      e.preventDefault();
+      const next = e.key === "ArrowRight" ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length;
+      tabs[next].focus();
+      tabs[next].click();
+    });
   });
 
   // Live filters & pills

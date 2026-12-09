@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
+    <a href="#app-workspace" class="skip-link">Skip to workspace</a>
     <header class="topbar">
       <div class="topbar-inner">
         <button type="button" id="brand-home-btn" class="brand" title="RentLedger BD Home">
@@ -335,7 +336,7 @@
         <div id="tab-inventory" class="panel tab-panel" hidden>
           <div class="panel-header">
             <div>
-              <h2 class="panel-title">Equipment Catalog &amp; Date Availability</h2>
+              <h2 class="panel-title">Equipment Catalog &amp; Date Availability <span id="eq-count-badge" class="badge badge-neutral" style="margin-left:6px;">0</span></h2>
               <p class="panel-subtitle">
                 Filter by category or date range, then book directly from any available SKU.
               </p>
@@ -399,7 +400,7 @@
         <div id="tab-bookings" class="panel tab-panel" hidden>
           <div class="panel-header">
             <div>
-              <h2 class="panel-title">Bookings &amp; Deposit Settlement</h2>
+              <h2 class="panel-title">Bookings &amp; Deposit Settlement <span id="bk-count-badge" class="badge badge-neutral" style="margin-left:6px;">0</span></h2>
               <p class="panel-subtitle">
                 Block date overlaps automatically, dispatch orders, and settle late or damage charges on return.
               </p>
@@ -451,7 +452,7 @@
         <div id="tab-customers" class="panel tab-panel" hidden>
           <div class="panel-header">
             <div>
-              <h2 class="panel-title">Walk-in &amp; Corporate Customers</h2>
+              <h2 class="panel-title">Walk-in &amp; Corporate Customers <span id="cust-count-badge" class="badge badge-neutral" style="margin-left:6px;">0</span></h2>
               <p class="panel-subtitle">
                 Verified phone, organization, and NID records for faster counter dispatch.
               </p>
