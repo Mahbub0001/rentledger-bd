@@ -267,7 +267,7 @@ function updateConnectionUi() {
   } else if (state.apiReachable) {
     dot.className = "badge badge-ok";
     dot.textContent = "Connected";
-    apiBtn.hidden = Boolean(state.user);
+    apiBtn.hidden = true;
     previewBanner.hidden = true;
   } else {
     dot.className = "badge badge-danger";
@@ -990,7 +990,12 @@ function openAuthModal(mode = "login") {
         </div>
         <div class="field" style="margin-bottom:14px;">
           <label for="auth-password">Password</label>
-          <input id="auth-password" name="password" type="password" class="input" required minlength="6" />
+          <div class="password-wrap">
+            <input id="auth-password" name="password" type="password" class="input" required minlength="6" />
+            <button type="button" id="toggle-password-btn" class="password-toggle-btn" aria-label="Show password" aria-pressed="false">
+              Show
+            </button>
+          </div>
           <div class="field-error" data-field-error="password"></div>
         </div>
         <div class="modal-footer" style="padding:12px 0 0;border-top:0;">
@@ -1002,6 +1007,16 @@ function openAuthModal(mode = "login") {
 
   el("auth-tab-login").addEventListener("click", () => openAuthModal("login"));
   el("auth-tab-register").addEventListener("click", () => openAuthModal("register"));
+
+  const pwInput = el("auth-password");
+  const pwToggle = el("toggle-password-btn");
+  pwToggle.addEventListener("click", () => {
+    const showing = pwInput.type === "text";
+    pwInput.type = showing ? "password" : "text";
+    pwToggle.textContent = showing ? "Show" : "Hide";
+    pwToggle.setAttribute("aria-pressed", String(!showing));
+    pwToggle.setAttribute("aria-label", showing ? "Show password" : "Hide password");
+  });
 
   const form = el("auth-form");
   attachBlurValidation(form);
