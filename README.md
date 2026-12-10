@@ -9,7 +9,7 @@
 | Deliverable | Link |
 | --- | --- |
 | **GitHub Repository** | https://github.com/Mahbub0001/rentledger-bd |
-| **Demo Video (Google Drive)** | `<ADD_GOOGLE_DRIVE_VIDEO_LINK>` |
+| **Demo Video (Google Drive)** | https://drive.google.com/file/d/15zP3evZOf3lWe4NnpG2T2FMk2RqxzzTh/view |
 | **Live Swagger UI (`/docs`)** | https://rentledger-bd-api.onrender.com/docs |
 | **Live Web App** | https://rentledger-bd-api.onrender.com/ |
 
