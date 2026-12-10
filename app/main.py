@@ -18,6 +18,7 @@ app = FastAPI(
     title="RentLedger BD API",
     version="1.0.0",
     description="Event Equipment Rental Ledger, AI Assistant & MCP Server",
+    allow_head=True,
 )
 
 app.add_middleware(
