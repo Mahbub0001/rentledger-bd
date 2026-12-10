@@ -12,6 +12,7 @@ _password_hash = PasswordHash((Argon2Hasher(),))
 
 
 def hash_password(password: str) -> str:
+    
     return _password_hash.hash(password)
 
 

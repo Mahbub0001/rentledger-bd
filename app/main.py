@@ -31,8 +31,8 @@ app.add_middleware(
 register_exception_handlers(app)
 
 
-@app.get("/health", tags=["health"])
-@app.get(f"{settings.API_V1_PREFIX}/health", tags=["health"])
+@app.head("/health", tags=["health"])
+@app.head(f"{settings.API_V1_PREFIX}/health", tags=["health"])
 async def health() -> dict[str, str]:
     return {"status": "ok"}
 

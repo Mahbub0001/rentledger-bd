@@ -2,6 +2,8 @@ from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.modules.auth.dependencies import get_current_user, require_admin
 from app.modules.bookings.dependencies import get_booking_service
+
+
 from app.modules.bookings.schemas import (
     BookingCreate,
     BookingResponse,
@@ -66,6 +68,7 @@ async def delete_booking(
 ) -> Response:
     await service.delete_booking(booking_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
 
 
 @router.post("/{booking_id}/settle", response_model=BookingResponse)
